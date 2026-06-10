@@ -44,14 +44,13 @@ export default function BatchTab() {
       setResults(prev => prev.map((r, idx) => idx === i ? { ...r, status: "searching" } : r));
 
       try {
-        const quality = settings.defaultQuality;
-        const pexelsRes = await searchPexels(prompt, settings.pexelsKey, 3, "all", quality);
+        const pexelsRes = await searchPexels(prompt, 3, "all").catch(() => []);
         await delay(500);
-        const pixabayRes = await searchPixabay(prompt, settings.pixabayKey, 3, "all", quality);
+        const pixabayRes = await searchPixabay(prompt, 3, "all").catch(() => []);
         await delay(500);
         const archiveRes = await searchArchive(prompt, 3);
         await delay(500);
-        const wikiRes = await searchWikimedia(prompt, 3, quality);
+        const wikiRes = await searchWikimedia(prompt, 3);
 
         const allFound = [...archiveRes, ...pexelsRes, ...pixabayRes, ...wikiRes];
         

@@ -120,38 +120,38 @@ export default function SearchTab() {
 
   const runPexels = useCallback(
     async (q: string, typeFilter: "all" | "video" | "photo") => {
-      if (!settings.pexelsKey) {
+      if (!settings.pexelsKeySet) {
         setSourceState("Pexels", { status: "done", results: [], error: undefined });
         return;
       }
       setSourceState("Pexels", { status: "loading", results: [], error: undefined });
       try {
-        const results = await searchPexels(q, settings.pexelsKey, settings.resultsPerSource, typeFilter);
+        const results = await searchPexels(q, settings.resultsPerSource, typeFilter);
         setSourceState("Pexels", { status: "done", results });
       } catch (err: any) {
         console.error("[SearchTab] Pexels error:", err);
         setSourceState("Pexels", { status: "error", results: [], error: err?.message || "Request failed" });
       }
     },
-    [settings.pexelsKey, settings.resultsPerSource, setSourceState]
+    [settings.pexelsKeySet, settings.resultsPerSource, setSourceState]
   );
 
   const runPixabay = useCallback(
     async (q: string, typeFilter: "all" | "video" | "photo") => {
-      if (!settings.pixabayKey) {
+      if (!settings.pixabayKeySet) {
         setSourceState("Pixabay", { status: "done", results: [], error: undefined });
         return;
       }
       setSourceState("Pixabay", { status: "loading", results: [], error: undefined });
       try {
-        const results = await searchPixabay(q, settings.pixabayKey, settings.resultsPerSource, typeFilter);
+        const results = await searchPixabay(q, settings.resultsPerSource, typeFilter);
         setSourceState("Pixabay", { status: "done", results });
       } catch (err: any) {
         console.error("[SearchTab] Pixabay error:", err);
         setSourceState("Pixabay", { status: "error", results: [], error: err?.message || "Request failed" });
       }
     },
-    [settings.pixabayKey, settings.resultsPerSource, setSourceState]
+    [settings.pixabayKeySet, settings.resultsPerSource, setSourceState]
   );
 
   const runWikimedia = useCallback(

@@ -54,13 +54,13 @@ async function fetchArchiveMetadata(identifier: string): Promise<any> {
 }
 
 export async function searchArchive(query: string, limit: number = 3): Promise<SearchResult[]> {
-  const baseQ = encodeURIComponent(query + " AND mediatype:movies");
   const commercialQ = encodeURIComponent(
     query + " AND mediatype:movies AND subject:(commercial OR advertisement OR ad)"
   );
   const reviewQ = encodeURIComponent(
     query + " AND mediatype:movies AND subject:(review OR test+drive OR automotive)"
   );
+  const baseQ = encodeURIComponent(query + " AND mediatype:movies");
 
   const urlA = `https://archive.org/advancedsearch.php?q=${commercialQ}&fl[]=identifier,title,description,year,subject,downloads,avg_rating&sort[]=downloads+desc&rows=10&output=json`;
   const urlB = `https://archive.org/advancedsearch.php?q=${reviewQ}&fl[]=identifier,title,description,year,subject,downloads&sort[]=downloads+desc&rows=10&output=json`;
@@ -74,7 +74,6 @@ export async function searchArchive(query: string, limit: number = 3): Promise<S
       fetchArchiveSearch(urlBase).catch(() => []),
     ]);
 
-    // Merge, deduplicate by identifier
     const seen = new Set<string>();
     for (const doc of [...docsA, ...docsB, ...docsBase]) {
       if (!seen.has(doc.identifier)) {
@@ -89,7 +88,6 @@ export async function searchArchive(query: string, limit: number = 3): Promise<S
 
   if (allDocs.length === 0) return [];
 
-  // Sort by downloads desc, take top 8 for metadata fetching
   allDocs.sort((a, b) => (b.downloads || 0) - (a.downloads || 0));
   const candidates = allDocs.slice(0, 8);
 
@@ -101,7 +99,6 @@ export async function searchArchive(query: string, limit: number = 3): Promise<S
       const meta = await fetchArchiveMetadata(doc.identifier);
       if (!meta?.files) continue;
 
-      // Find best video file under 800MB
       const videoFiles = meta.files.filter((f: any) => {
         const name: string = f.name || "";
         return (
@@ -117,7 +114,6 @@ export async function searchArchive(query: string, limit: number = 3): Promise<S
       if (underLimit.length === 0 && videoFiles.length === 0) continue;
 
       const pool = underLimit.length > 0 ? underLimit : videoFiles;
-      // Pick best: prefer .mp4, then largest under limit
       pool.sort((a: any, b: any) => {
         const aIsMp4 = a.name?.endsWith(".mp4") ? 1 : 0;
         const bIsMp4 = b.name?.endsWith(".mp4") ? 1 : 0;
@@ -127,10 +123,8 @@ export async function searchArchive(query: string, limit: number = 3): Promise<S
 
       const bestFile = pool[0];
       const fileSize = parseInt(bestFile.size || "0");
-      const fileSizeMB = (fileSize / 1024 / 1024).toFixed(1);
       const ext = bestFile.name.split(".").pop()?.toUpperCase() || "MP4";
 
-      // Try to get duration from metadata
       let duration: number | undefined;
       const lenStr = meta.metadata?.length || meta.metadata?.runtime;
       if (lenStr) {
@@ -164,38 +158,39 @@ export async function searchArchive(query: string, limit: number = 3): Promise<S
   return results;
 }
 
-// ─── Pexels ────────────────────────────────────────────────────────────────
+// ─── Pexels (via server proxy) ─────────────────────────────────────────────
 
 export async function searchPexels(
   query: string,
-  apiKey: string,
   limit: number = 3,
   type: "all" | "video" | "photo" = "all"
 ): Promise<SearchResult[]> {
-  if (!apiKey) {
-    console.warn("[Pexels] API key missing");
-    return [];
-  }
-
   const cleaned = stripMediaTypeWord(cleanQueryForStockSites(query));
   const results: SearchResult[] = [];
 
   if (type === "all" || type === "video") {
-    const urlWith = `https://api.pexels.com/videos/search?query=${encodeURIComponent(cleaned)}&per_page=15&min_width=1920&min_height=1080`;
-    const urlWithout = `https://api.pexels.com/videos/search?query=${encodeURIComponent(cleaned)}&per_page=15`;
+    // Try with min_width filter first, fallback without
+    const urlWith = `/api/proxy/pexels?q=${encodeURIComponent(cleaned)}&type=videos&per_page=15&min_width=1920&min_height=1080`;
+    const urlWithout = `/api/proxy/pexels?q=${encodeURIComponent(cleaned)}&type=videos&per_page=15`;
     console.log("[Pexels Video] Requesting:", urlWith);
 
     try {
       let vData: any = null;
-      const r1 = await fetch(urlWith, { headers: { Authorization: apiKey } });
+      const r1 = await fetch(urlWith);
       console.log("[Pexels Video] Status (with filter):", r1.status);
+
+      if (r1.status === 400) {
+        const err = await r1.json();
+        console.warn("[Pexels Video] Key error:", err);
+        throw new Error(err.error || "Pexels key not configured");
+      }
+
       vData = await r1.json();
       console.log("[Pexels Video] Response:", vData);
 
-      // Fallback if no results with filter
       if (!vData?.videos?.length) {
         console.log("[Pexels Video] No results with filter, retrying without:", urlWithout);
-        const r2 = await fetch(urlWithout, { headers: { Authorization: apiKey } });
+        const r2 = await fetch(urlWithout);
         console.log("[Pexels Video] Status (no filter):", r2.status);
         vData = await r2.json();
         console.log("[Pexels Video] Fallback response:", vData);
@@ -204,15 +199,10 @@ export async function searchPexels(
       if (vData?.videos) {
         for (const v of vData.videos) {
           if (results.filter((r) => r.type === "video").length >= limit) break;
-
-          // Find 1080p+ file
           const files1080 = v.video_files.filter((f: any) => f.width >= 1920);
-          if (files1080.length === 0) continue; // skip below 1080p
-
+          if (files1080.length === 0) continue;
           files1080.sort((a: any, b: any) => b.width - a.width);
           const best = files1080[0];
-          const is4K = best.width >= 3840;
-
           results.push({
             id: `pex_v_${v.id}`,
             source: "Pexels",
@@ -221,22 +211,30 @@ export async function searchPexels(
             thumbnailUrl: v.image,
             url: v.url,
             downloadUrl: best.link,
-            qualityBadge: is4K ? "4K" : "1080p",
+            qualityBadge: best.width >= 3840 ? "4K" : "1080p",
             metadata: { duration: v.duration, author: v.user.name },
           });
         }
       }
     } catch (err) {
       console.error("[Pexels Video] Error:", err);
+      throw err;
     }
   }
 
   if (type === "all" || type === "photo") {
-    const urlP = `https://api.pexels.com/v1/search?query=${encodeURIComponent(cleaned)}&per_page=15`;
+    const urlP = `/api/proxy/pexels?q=${encodeURIComponent(cleaned)}&type=photos&per_page=15`;
     console.log("[Pexels Photo] Requesting:", urlP);
     try {
-      const pRes = await fetch(urlP, { headers: { Authorization: apiKey } });
+      const pRes = await fetch(urlP);
       console.log("[Pexels Photo] Status:", pRes.status);
+
+      if (pRes.status === 400) {
+        const err = await pRes.json();
+        console.warn("[Pexels Photo] Key error:", err);
+        throw new Error(err.error || "Pexels key not configured");
+      }
+
       const pData = await pRes.json();
       console.log("[Pexels Photo] Response:", pData);
 
@@ -244,7 +242,6 @@ export async function searchPexels(
         for (const p of pData.photos) {
           if (results.filter((r) => r.type === "photo").length >= limit) break;
           if (Math.max(p.width, p.height) < 2000) continue;
-
           results.push({
             id: `pex_p_${p.id}`,
             source: "Pexels",
@@ -260,37 +257,39 @@ export async function searchPexels(
       }
     } catch (err) {
       console.error("[Pexels Photo] Error:", err);
+      if (type === "photo") throw err;
     }
   }
 
   return results.slice(0, limit * 2);
 }
 
-// ─── Pixabay ───────────────────────────────────────────────────────────────
+// ─── Pixabay (via server proxy) ────────────────────────────────────────────
 
 export async function searchPixabay(
   query: string,
-  apiKey: string,
   limit: number = 3,
   type: "all" | "video" | "photo" = "all"
 ): Promise<SearchResult[]> {
-  if (!apiKey) {
-    console.warn("[Pixabay] API key missing");
-    return [];
-  }
-
   const cleaned = stripMediaTypeWord(cleanQueryForStockSites(query));
   const results: SearchResult[] = [];
 
   if (type === "all" || type === "video") {
-    const urlWith = `https://pixabay.com/api/videos/?key=${encodeURIComponent(apiKey)}&q=${encodeURIComponent(cleaned)}&per_page=15&min_width=1920`;
-    const urlWithout = `https://pixabay.com/api/videos/?key=${encodeURIComponent(apiKey)}&q=${encodeURIComponent(cleaned)}&per_page=15`;
+    const urlWith = `/api/proxy/pixabay?q=${encodeURIComponent(cleaned)}&type=videos&per_page=15&min_width=1920`;
+    const urlWithout = `/api/proxy/pixabay?q=${encodeURIComponent(cleaned)}&type=videos&per_page=15`;
     console.log("[Pixabay Video] Requesting:", urlWith);
 
     try {
       let vData: any = null;
       const r1 = await fetch(urlWith);
       console.log("[Pixabay Video] Status (with filter):", r1.status);
+
+      if (r1.status === 400) {
+        const err = await r1.json();
+        console.warn("[Pixabay Video] Key error:", err);
+        throw new Error(err.error || "Pixabay key not configured");
+      }
+
       vData = await r1.json();
       console.log("[Pixabay Video] Response:", vData);
 
@@ -305,11 +304,9 @@ export async function searchPixabay(
       if (vData?.hits) {
         for (const v of vData.hits) {
           if (results.filter((r) => r.type === "video").length >= limit) break;
-
           const vids = v.videos;
           const best = vids.large || vids.medium || vids.small;
           if (!best || best.width < 1920) continue;
-
           results.push({
             id: `pix_v_${v.id}`,
             source: "Pixabay",
@@ -325,49 +322,57 @@ export async function searchPixabay(
       }
     } catch (err) {
       console.error("[Pixabay Video] Error:", err);
+      throw err;
     }
   }
 
   if (type === "all" || type === "photo") {
-    const urlWith = `https://pixabay.com/api/?key=${encodeURIComponent(apiKey)}&q=${encodeURIComponent(cleaned)}&per_page=15&min_width=2000`;
-    const urlWithout = `https://pixabay.com/api/?key=${encodeURIComponent(apiKey)}&q=${encodeURIComponent(cleaned)}&per_page=15`;
+    const urlWith = `/api/proxy/pixabay?q=${encodeURIComponent(cleaned)}&type=photos&per_page=15&min_width=2000`;
+    const urlWithout = `/api/proxy/pixabay?q=${encodeURIComponent(cleaned)}&type=photos&per_page=15`;
     console.log("[Pixabay Photo] Requesting:", urlWith);
 
     try {
       let pData: any = null;
       const r1 = await fetch(urlWith);
       console.log("[Pixabay Photo] Status (with filter):", r1.status);
-      pData = await r1.json();
-      console.log("[Pixabay Photo] Response:", pData);
 
-      if (!pData?.hits?.length) {
-        console.log("[Pixabay Photo] No results with filter, retrying without:", urlWithout);
-        const r2 = await fetch(urlWithout);
-        console.log("[Pixabay Photo] Status (no filter):", r2.status);
-        pData = await r2.json();
-        console.log("[Pixabay Photo] Fallback response:", pData);
-      }
+      if (r1.status === 400) {
+        const err = await r1.json();
+        console.warn("[Pixabay Photo] Key error:", err);
+        if (type === "photo") throw new Error(err.error || "Pixabay key not configured");
+      } else {
+        pData = await r1.json();
+        console.log("[Pixabay Photo] Response:", pData);
 
-      if (pData?.hits) {
-        for (const p of pData.hits) {
-          if (results.filter((r) => r.type === "photo").length >= limit) break;
-          if (Math.max(p.imageWidth, p.imageHeight) < 2000) continue;
+        if (!pData?.hits?.length) {
+          console.log("[Pixabay Photo] No results with filter, retrying without:", urlWithout);
+          const r2 = await fetch(urlWithout);
+          console.log("[Pixabay Photo] Status (no filter):", r2.status);
+          pData = await r2.json();
+          console.log("[Pixabay Photo] Fallback response:", pData);
+        }
 
-          results.push({
-            id: `pix_p_${p.id}`,
-            source: "Pixabay",
-            type: "photo",
-            title: `Photo by ${p.user}`,
-            thumbnailUrl: p.webformatURL,
-            url: p.pageURL,
-            downloadUrl: p.largeImageURL,
-            qualityBadge: `${p.imageWidth}×${p.imageHeight}`,
-            metadata: { author: p.user },
-          });
+        if (pData?.hits) {
+          for (const p of pData.hits) {
+            if (results.filter((r) => r.type === "photo").length >= limit) break;
+            if (Math.max(p.imageWidth, p.imageHeight) < 2000) continue;
+            results.push({
+              id: `pix_p_${p.id}`,
+              source: "Pixabay",
+              type: "photo",
+              title: `Photo by ${p.user}`,
+              thumbnailUrl: p.webformatURL,
+              url: p.pageURL,
+              downloadUrl: p.largeImageURL,
+              qualityBadge: `${p.imageWidth}×${p.imageHeight}`,
+              metadata: { author: p.user },
+            });
+          }
         }
       }
     } catch (err) {
       console.error("[Pixabay Photo] Error:", err);
+      if (type === "photo") throw err;
     }
   }
 
@@ -401,7 +406,7 @@ export async function searchWikimedia(query: string, limit: number = 3): Promise
         const infoRes = await fetch(infoUrl);
         console.log("[Wikimedia] Info status:", infoRes.status, item.title);
         const infoData = await infoRes.json();
-        console.log("[Wikimedia] Info data:", infoData);
+        console.log("[Wikimedia] Info data for", item.title, ":", infoData);
 
         const pages = infoData?.query?.pages;
         if (!pages) continue;
@@ -410,7 +415,6 @@ export async function searchWikimedia(query: string, limit: number = 3): Promise
         const info = pages[pageId]?.imageinfo?.[0];
         if (!info) continue;
 
-        // Only images 1920px+ OR 1.5MB+
         const passesSize = info.width >= 1920 || info.size >= 1_500_000;
         if (!passesSize) {
           console.log("[Wikimedia] Skipping (too small):", item.title, info.width, info.size);

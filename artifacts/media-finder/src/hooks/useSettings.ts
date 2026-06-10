@@ -1,47 +1,70 @@
 import { useState, useEffect } from "react";
 
 export type Settings = {
-  pexelsKey: string;
-  pixabayKey: string;
   defaultQuality: "1080p+" | "any";
   resultsPerSource: number;
   autoModeDefault: boolean;
+  // Key presence flags — actual values live on server, never in browser
+  pexelsKeySet: boolean;
+  pixabayKeySet: boolean;
 };
 
 const defaultSettings: Settings = {
-  pexelsKey: "",
-  pixabayKey: "",
   defaultQuality: "1080p+",
   resultsPerSource: 3,
   autoModeDefault: true,
+  pexelsKeySet: false,
+  pixabayKeySet: false,
 };
+
+const STORAGE_KEY = "media_finder_settings_v2";
 
 export function useSettings() {
   const [settings, setSettings] = useState<Settings>(() => {
-    const saved = localStorage.getItem("media_finder_settings");
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        return { ...defaultSettings, ...parsed };
-      } catch (e) {
-        return defaultSettings;
-      }
-    }
-    // Backward compat check
-    const pexelsKey = localStorage.getItem("pexels_api_key") || "";
-    const pixabayKey = localStorage.getItem("pixabay_api_key") || "";
-    return { ...defaultSettings, pexelsKey, pixabayKey };
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) return { ...defaultSettings, ...JSON.parse(saved) };
+    } catch {}
+    return defaultSettings;
   });
 
+  // On mount, fetch actual key status from server
   useEffect(() => {
-    localStorage.setItem("media_finder_settings", JSON.stringify(settings));
-    localStorage.setItem("pexels_api_key", settings.pexelsKey);
-    localStorage.setItem("pixabay_api_key", settings.pixabayKey);
+    fetch("/api/keys")
+      .then((r) => r.json())
+      .then((data) => {
+        setSettings((prev) => ({
+          ...prev,
+          pexelsKeySet: Boolean(data.pexelsSet),
+          pixabayKeySet: Boolean(data.pixabaySet),
+        }));
+      })
+      .catch(() => {
+        // Server unreachable — keep current flags
+      });
+  }, []);
+
+  // Persist non-key settings to localStorage
+  useEffect(() => {
+    const { pexelsKeySet: _p, pixabayKeySet: _px, ...toSave } = settings;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
   }, [settings]);
 
   const updateSettings = (updates: Partial<Settings>) => {
     setSettings((prev) => ({ ...prev, ...updates }));
   };
 
-  return { settings, updateSettings };
+  const refreshKeyStatus = async () => {
+    try {
+      const r = await fetch("/api/keys");
+      const data = await r.json();
+      setSettings((prev) => ({
+        ...prev,
+        pexelsKeySet: Boolean(data.pexelsSet),
+        pixabayKeySet: Boolean(data.pixabaySet),
+      }));
+    } catch {}
+  };
+
+  return { settings, updateSettings, refreshKeyStatus };
 }
