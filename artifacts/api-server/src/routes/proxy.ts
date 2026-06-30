@@ -38,8 +38,36 @@ function saveKeys(store: KeyStore): void {
   }
 }
 
-// ── GET /keys — return whether keys are set (never return actual values) ──
-router.get("/keys", async (req, res): Promise<void> => {
+/**
+ * Safe fetch wrapper for Pixabay — reads the response as text first,
+ * then tries JSON parsing. Pixabay returns plain-text "[ERROR 400]"
+ * for bad requests instead of JSON, which causes .json() to throw.
+ */
+async function fetchPixabay(url: string): Promise<{ ok: boolean; status: number; data: any }> {
+  const res = await fetch(url, {
+    headers: {
+      // Pixabay free API requires a browser-like Referer for server-side calls
+      Referer: "https://pixabay.com/",
+      "User-Agent": "Mozilla/5.0 (compatible; MediaFinderProxy/1.0)",
+    },
+  });
+
+  const text = await res.text();
+  logger.debug({ status: res.status, body: text.slice(0, 200) }, "Pixabay raw response");
+
+  let data: any;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    // Pixabay returns plain-text errors like "[ERROR 400]"
+    data = { error: text.trim() };
+  }
+
+  return { ok: res.ok, status: res.status, data };
+}
+
+// ── GET /keys ──────────────────────────────────────────────────────────────
+router.get("/keys", async (_req, res): Promise<void> => {
   const store = loadKeys();
   res.json({
     pexelsSet: Boolean(store.pexelsKey),
@@ -47,7 +75,7 @@ router.get("/keys", async (req, res): Promise<void> => {
   });
 });
 
-// ── POST /keys — save keys ─────────────────────────────────────────────────
+// ── POST /keys ─────────────────────────────────────────────────────────────
 router.post("/keys", async (req, res): Promise<void> => {
   const { pexelsKey, pixabayKey } = req.body as {
     pexelsKey?: string;
@@ -72,7 +100,7 @@ router.post("/keys", async (req, res): Promise<void> => {
   });
 });
 
-// ── DELETE /keys — clear a specific key ───────────────────────────────────
+// ── DELETE /keys ───────────────────────────────────────────────────────────
 router.delete("/keys", async (req, res): Promise<void> => {
   const { which } = req.query as { which?: string };
   const current = loadKeys();
@@ -87,7 +115,7 @@ router.delete("/keys", async (req, res): Promise<void> => {
   });
 });
 
-// ── GET /proxy/pexels — proxy Pexels API calls ────────────────────────────
+// ── GET /proxy/pexels ──────────────────────────────────────────────────────
 router.get("/proxy/pexels", async (req, res): Promise<void> => {
   const store = loadKeys();
   const apiKey = store.pexelsKey;
@@ -97,10 +125,8 @@ router.get("/proxy/pexels", async (req, res): Promise<void> => {
     return;
   }
 
-  const { q = "", type = "videos", per_page = "15", min_width, min_height } = req.query as Record<
-    string,
-    string
-  >;
+  const { q = "", type = "videos", per_page = "15", min_width, min_height } =
+    req.query as Record<string, string>;
 
   let upstream: string;
   if (type === "photos") {
@@ -115,14 +141,18 @@ router.get("/proxy/pexels", async (req, res): Promise<void> => {
 
   req.log.info({ type, q }, "Proxying Pexels request");
 
-  const upstreamRes = await fetch(upstream, {
-    headers: { Authorization: apiKey },
-  });
+  const upstreamRes = await fetch(upstream, { headers: { Authorization: apiKey } });
+  const text = await upstreamRes.text();
 
-  const data = await upstreamRes.json();
+  let data: any;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    data = { error: text.trim() };
+  }
 
   if (!upstreamRes.ok) {
-    req.log.warn({ status: upstreamRes.status }, "Pexels upstream error");
+    req.log.warn({ status: upstreamRes.status, body: text.slice(0, 200) }, "Pexels upstream error");
     res.status(upstreamRes.status).json(data);
     return;
   }
@@ -130,7 +160,7 @@ router.get("/proxy/pexels", async (req, res): Promise<void> => {
   res.json(data);
 });
 
-// ── GET /proxy/pixabay — proxy Pixabay API calls ──────────────────────────
+// ── GET /proxy/pixabay ─────────────────────────────────────────────────────
 router.get("/proxy/pixabay", async (req, res): Promise<void> => {
   const store = loadKeys();
   const apiKey = store.pixabayKey;
@@ -140,10 +170,8 @@ router.get("/proxy/pixabay", async (req, res): Promise<void> => {
     return;
   }
 
-  const { q = "", type = "videos", per_page = "15", min_width } = req.query as Record<
-    string,
-    string
-  >;
+  const { q = "", type = "videos", per_page = "15", min_width } =
+    req.query as Record<string, string>;
 
   let upstream: string;
   if (type === "photos") {
@@ -158,19 +186,18 @@ router.get("/proxy/pixabay", async (req, res): Promise<void> => {
 
   req.log.info({ type, q }, "Proxying Pixabay request");
 
-  const upstreamRes = await fetch(upstream);
-  const data = await upstreamRes.json();
+  const { ok, status, data } = await fetchPixabay(upstream);
 
-  if (!upstreamRes.ok) {
-    req.log.warn({ status: upstreamRes.status }, "Pixabay upstream error");
-    res.status(upstreamRes.status).json(data);
+  if (!ok || data?.error) {
+    req.log.warn({ status, error: data?.error }, "Pixabay upstream error");
+    res.status(ok ? 200 : status).json({ error: data?.error || "Pixabay request failed", hits: [] });
     return;
   }
 
   res.json(data);
 });
 
-// ── GET /proxy/pexels/test — validate Pexels key ─────────────────────────
+// ── GET /proxy/pexels/test ─────────────────────────────────────────────────
 router.get("/proxy/pexels/test", async (req, res): Promise<void> => {
   const store = loadKeys();
   const apiKey = store.pexelsKey;
@@ -188,7 +215,7 @@ router.get("/proxy/pexels/test", async (req, res): Promise<void> => {
   res.json({ valid: upstreamRes.ok, status: upstreamRes.status });
 });
 
-// ── GET /proxy/pixabay/test — validate Pixabay key ───────────────────────
+// ── GET /proxy/pixabay/test ────────────────────────────────────────────────
 router.get("/proxy/pixabay/test", async (req, res): Promise<void> => {
   const store = loadKeys();
   const apiKey = store.pixabayKey;
@@ -198,12 +225,24 @@ router.get("/proxy/pixabay/test", async (req, res): Promise<void> => {
     return;
   }
 
-  const upstreamRes = await fetch(
-    `https://pixabay.com/api/?key=${encodeURIComponent(apiKey)}&q=car&per_page=1`
-  );
-  const data = await upstreamRes.json();
+  req.log.info("Testing Pixabay key");
 
-  res.json({ valid: upstreamRes.ok && !data.error, status: upstreamRes.status });
+  const { ok, status, data } = await fetchPixabay(
+    `https://pixabay.com/api/?key=${encodeURIComponent(apiKey)}&q=car&per_page=3`
+  );
+
+  req.log.info({ ok, status, hasHits: Array.isArray(data?.hits), error: data?.error }, "Pixabay test result");
+
+  if (!ok || data?.error) {
+    res.json({
+      valid: false,
+      status,
+      reason: data?.error || `HTTP ${status}`,
+    });
+    return;
+  }
+
+  res.json({ valid: true, status, hits: data?.totalHits });
 });
 
 export default router;
