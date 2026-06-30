@@ -44,7 +44,7 @@ function parseTextarea(raw: string): QueryLine[] {
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean)
-    .map((query, i) => ({ id: `q_${i}_${query.slice(0, 10)}`, query, count: 20 }));
+    .map((query, i) => ({ id: `q_${i}_${query.slice(0, 10)}`, query, count: 5 }));
 }
 
 function proxyDownloadUrl(originalUrl: string, filename: string): string {
@@ -165,40 +165,55 @@ export default function BatchTab() {
 
   // ── ZIP download ───────────────────────────────────────────────────────
 
+  /** Map Content-Type → file extension */
+  function ctToExt(contentType: string): string {
+    if (/webp/i.test(contentType)) return "webp";
+    if (/png/i.test(contentType)) return "png";
+    if (/gif/i.test(contentType)) return "gif";
+    if (/svg/i.test(contentType)) return "svg";
+    return "jpg"; // covers image/jpeg, image/jpg, fallback
+  }
+
   const downloadSelected = async () => {
     if (selected.size === 0) return;
     setIsZipping(true);
     setZipProgress({ done: 0, total: selected.size });
 
     const zip = new JSZip();
-    const allResults = Object.values(results).flatMap((qr) =>
-      qr.results.map((r) => ({ result: r, query: qr.query }))
-    );
-
     let done = 0;
-    await Promise.allSettled(
-      allResults
-        .filter(({ result }) => selected.has(result.id))
-        .map(async ({ result, query }) => {
-          const ext = result.downloadUrl.match(/\.(jpe?g|png|gif|webp|svg)/i)?.[1] || "jpg";
-          const filename = cleanFilename(`${query}-${result.title}`, ext);
-          const proxyUrl = proxyDownloadUrl(result.downloadUrl, filename);
+
+    // Process block by block so numbering resets per query
+    for (const qr of queryLines.map((ql) => results[ql.id]).filter(Boolean)) {
+      const selectedInBlock = qr.results.filter((r) => selected.has(r.id));
+      if (selectedInBlock.length === 0) continue;
+
+      // Fetch in parallel but with pre-assigned sequential index (n)
+      await Promise.allSettled(
+        selectedInBlock.map(async (result, blockIdx) => {
+          const n = blockIdx + 1; // per-block counter, resets to 1 for every query
+          const tempUrl = proxyDownloadUrl(result.downloadUrl, `temp.jpg`);
 
           try {
-            const res = await fetch(proxyUrl);
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const blob = await res.blob();
-            // Organise into per-query folders inside the zip
-            const folder = cleanFilename(query, "").replace(/-+$/, "") || "batch";
-            zip.folder(folder)!.file(filename, blob);
+            const upstream = await fetch(tempUrl);
+            if (!upstream.ok) throw new Error(`HTTP ${upstream.status}`);
+
+            // Get actual format from response Content-Type
+            const ct = upstream.headers.get("content-type") || "image/jpeg";
+            const ext = ctToExt(ct);
+            const filename = `${qr.query} ${n}.${ext}`; // e.g. "Худи адидас 1.jpg"
+
+            const blob = await upstream.blob();
+            // JSZip handles UTF-8 filenames natively (sets the UTF-8 flag in ZIP)
+            zip.file(filename, blob);
           } catch {
-            // skip failed images silently
+            // skip failed images silently — don't block the rest
           } finally {
             done += 1;
             setZipProgress({ done, total: selected.size });
           }
         })
-    );
+      );
+    }
 
     const blob = await zip.generateAsync({ type: "blob" });
     const url = URL.createObjectURL(blob);
