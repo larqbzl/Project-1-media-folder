@@ -16,12 +16,10 @@ const keysFile = path.resolve(dataDir, "api-keys.json");
 type KeyStore = {
   pexelsKey?: string;
   pixabayKey?: string;
+  serpApiKey?: string;
   // Google Custom Search — kept inactive as reserve
   googleApiKey?: string;
   googleCx?: string;
-  // DataForSEO Basic Auth
-  dataForSeoLogin?: string;
-  dataForSeoPassword?: string;
 };
 
 function loadKeys(): KeyStore {
@@ -35,8 +33,7 @@ function loadKeys(): KeyStore {
   return {
     pexelsKey: process.env["PEXELS_KEY"] ?? "",
     pixabayKey: process.env["PIXABAY_KEY"] ?? "",
-    dataForSeoLogin: process.env["DATAFORSEO_LOGIN"] ?? "",
-    dataForSeoPassword: process.env["DATAFORSEO_PASSWORD"] ?? "",
+    serpApiKey: process.env["SERPAPI_KEY"] ?? "",
   };
 }
 
@@ -77,25 +74,23 @@ router.get("/keys", async (_req, res): Promise<void> => {
   res.json({
     pexelsSet: Boolean(store.pexelsKey),
     pixabaySet: Boolean(store.pixabayKey),
-    dataForSeoSet: Boolean(store.dataForSeoLogin) && Boolean(store.dataForSeoPassword),
+    serpApiSet: Boolean(store.serpApiKey),
   });
 });
 
 // ── POST /keys ─────────────────────────────────────────────────────────────
 router.post("/keys", async (req, res): Promise<void> => {
-  const { pexelsKey, pixabayKey, dataForSeoLogin, dataForSeoPassword } = req.body as {
+  const { pexelsKey, pixabayKey, serpApiKey } = req.body as {
     pexelsKey?: string;
     pixabayKey?: string;
-    dataForSeoLogin?: string;
-    dataForSeoPassword?: string;
+    serpApiKey?: string;
   };
 
   const current = loadKeys();
 
   if (typeof pexelsKey === "string" && pexelsKey.trim()) current.pexelsKey = pexelsKey.trim();
   if (typeof pixabayKey === "string" && pixabayKey.trim()) current.pixabayKey = pixabayKey.trim();
-  if (typeof dataForSeoLogin === "string" && dataForSeoLogin.trim()) current.dataForSeoLogin = dataForSeoLogin.trim();
-  if (typeof dataForSeoPassword === "string" && dataForSeoPassword.trim()) current.dataForSeoPassword = dataForSeoPassword.trim();
+  if (typeof serpApiKey === "string" && serpApiKey.trim()) current.serpApiKey = serpApiKey.trim();
 
   saveKeys(current);
   req.log.info("API keys updated");
@@ -103,7 +98,7 @@ router.post("/keys", async (req, res): Promise<void> => {
   res.json({
     pexelsSet: Boolean(current.pexelsKey),
     pixabaySet: Boolean(current.pixabayKey),
-    dataForSeoSet: Boolean(current.dataForSeoLogin) && Boolean(current.dataForSeoPassword),
+    serpApiSet: Boolean(current.serpApiKey),
   });
 });
 
@@ -114,16 +109,13 @@ router.delete("/keys", async (req, res): Promise<void> => {
 
   if (which === "pexels") current.pexelsKey = "";
   if (which === "pixabay") current.pixabayKey = "";
-  if (which === "dataforseo") {
-    current.dataForSeoLogin = "";
-    current.dataForSeoPassword = "";
-  }
+  if (which === "serpapi") current.serpApiKey = "";
 
   saveKeys(current);
   res.json({
     pexelsSet: Boolean(current.pexelsKey),
     pixabaySet: Boolean(current.pixabayKey),
-    dataForSeoSet: Boolean(current.dataForSeoLogin) && Boolean(current.dataForSeoPassword),
+    serpApiSet: Boolean(current.serpApiKey),
   });
 });
 
@@ -206,58 +198,65 @@ router.get("/proxy/pixabay", async (req, res): Promise<void> => {
   res.json(data);
 });
 
-// ── POST /proxy/dataforseo-images ──────────────────────────────────────────
-router.post("/proxy/dataforseo-images", async (req, res): Promise<void> => {
+// ── GET /proxy/serpapi-images ──────────────────────────────────────────────
+// SerpApi Google Images search. One page = ~100 results (ijn=0,1,2…)
+router.get("/proxy/serpapi-images", async (req, res): Promise<void> => {
   const store = loadKeys();
+  const apiKey = store.serpApiKey;
 
-  if (!store.dataForSeoLogin || !store.dataForSeoPassword) {
-    res.status(400).json({ error: "DataForSEO credentials not configured. Add them in Settings." });
+  if (!apiKey) {
+    res.status(400).json({ error: "SerpApi key not configured. Add it in Settings." });
     return;
   }
 
-  const { query = "", count = 20 } = req.body as { query?: string; count?: number };
+  const { query = "", count = "20" } = req.query as Record<string, string>;
+  const numResults = Math.max(1, Math.min(400, parseInt(count, 10) || 20));
 
-  const depth = Math.min(700, Math.max(10, Number(count) || 20));
+  // SerpApi returns ~100 images per page (ijn parameter). Fetch multiple pages if needed.
+  const pagesNeeded = Math.ceil(numResults / 100);
 
-  req.log.info({ query, depth }, "Proxying DataForSEO images request");
+  req.log.info({ query, numResults, pagesNeeded }, "Proxying SerpApi images request");
 
-  const token = Buffer.from(`${store.dataForSeoLogin}:${store.dataForSeoPassword}`).toString("base64");
+  const pagePromises = Array.from({ length: pagesNeeded }, (_, i) => {
+    const params = new URLSearchParams({
+      engine: "google_images",
+      q: query,
+      api_key: apiKey,
+      ijn: String(i),
+      gl: "us",
+      hl: "en",
+      safe: "off",
+    });
+    return safeFetch(`https://serpapi.com/search.json?${params}`);
+  });
 
-  const { ok, status, data } = await safeFetch(
-    "https://api.dataforseo.com/v3/serp/google/images/live/advanced",
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Basic ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify([
-        {
-          keyword: query,
-          location_code: 2840,
-          language_code: "en",
-          depth,
-        },
-      ]),
+  const pageResults = await Promise.allSettled(pagePromises);
+
+  const allImages: any[] = [];
+  let firstError: string | null = null;
+
+  for (const result of pageResults) {
+    if (result.status === "rejected") {
+      firstError = firstError ?? String(result.reason);
+      continue;
     }
-  );
+    const { ok, status, data } = result.value;
+    if (!ok || data?.error) {
+      firstError = firstError ?? (data?.error || `HTTP ${status}`);
+      req.log.warn({ status, error: data?.error }, "SerpApi upstream error");
+      continue;
+    }
+    if (Array.isArray(data?.images_results)) {
+      allImages.push(...data.images_results);
+    }
+  }
 
-  if (!ok) {
-    req.log.warn({ status, error: data?.status_message }, "DataForSEO upstream error");
-    res.status(status).json({ error: data?.status_message || "DataForSEO request failed", items: [] });
+  if (allImages.length === 0 && firstError) {
+    res.status(502).json({ error: firstError, images_results: [] });
     return;
   }
 
-  // Check DataForSEO-level status codes
-  const taskStatusCode = data?.tasks?.[0]?.status_code;
-  if (taskStatusCode && taskStatusCode !== 20000) {
-    const msg = data?.tasks?.[0]?.status_message || `Task error ${taskStatusCode}`;
-    req.log.warn({ taskStatusCode, msg }, "DataForSEO task error");
-    res.status(200).json({ error: msg, items: [] });
-    return;
-  }
-
-  res.json(data);
+  res.json({ images_results: allImages.slice(0, numResults) });
 });
 
 // ── GET /proxy/pexels/test ─────────────────────────────────────────────────
@@ -308,59 +307,40 @@ router.get("/proxy/pixabay/test", async (req, res): Promise<void> => {
   res.json({ valid: true, status, hits: data?.totalHits });
 });
 
-// ── GET /proxy/dataforseo-images/test ─────────────────────────────────────
-router.get("/proxy/dataforseo-images/test", async (req, res): Promise<void> => {
+// ── GET /proxy/serpapi-images/test ────────────────────────────────────────
+router.get("/proxy/serpapi-images/test", async (req, res): Promise<void> => {
   const store = loadKeys();
+  const apiKey = store.serpApiKey;
 
-  if (!store.dataForSeoLogin || !store.dataForSeoPassword) {
-    res.json({ valid: false, reason: "DataForSEO credentials not configured" });
+  if (!apiKey) {
+    res.json({ valid: false, reason: "SerpApi key not configured" });
     return;
   }
 
-  req.log.info("Testing DataForSEO credentials");
+  req.log.info("Testing SerpApi key");
 
-  const token = Buffer.from(`${store.dataForSeoLogin}:${store.dataForSeoPassword}`).toString("base64");
+  const params = new URLSearchParams({
+    engine: "google_images",
+    q: "car",
+    api_key: apiKey,
+    ijn: "0",
+    gl: "us",
+    hl: "en",
+    safe: "off",
+    num: "3",
+  });
 
   const { ok, status, data } = await safeFetch(
-    "https://api.dataforseo.com/v3/serp/google/images/live/advanced",
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Basic ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify([
-        {
-          keyword: "car",
-          location_code: 2840,
-          language_code: "en",
-          depth: 10,
-        },
-      ]),
-    }
+    `https://serpapi.com/search.json?${params}`
   );
 
-  req.log.info({ ok, status, statusCode: data?.status_code }, "DataForSEO test result");
-
-  if (!ok) {
-    res.json({ valid: false, status, reason: data?.status_message || `HTTP ${status}` });
+  if (!ok || data?.error) {
+    res.json({ valid: false, status, reason: data?.error || `HTTP ${status}` });
     return;
   }
 
-  const apiStatus = data?.status_code;
-  if (apiStatus && apiStatus !== 20000) {
-    res.json({ valid: false, status: apiStatus, reason: data?.status_message || `API error ${apiStatus}` });
-    return;
-  }
-
-  const taskStatus = data?.tasks?.[0]?.status_code;
-  if (taskStatus && taskStatus !== 20000) {
-    res.json({ valid: false, reason: data?.tasks?.[0]?.status_message || `Task error ${taskStatus}` });
-    return;
-  }
-
-  const itemCount = data?.tasks?.[0]?.result?.[0]?.items_count ?? 0;
-  res.json({ valid: true, status: 200, items: itemCount });
+  const count = Array.isArray(data?.images_results) ? data.images_results.length : 0;
+  res.json({ valid: true, status: 200, images: count });
 });
 
 export default router;

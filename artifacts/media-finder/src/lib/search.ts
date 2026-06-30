@@ -1,6 +1,6 @@
 export type SearchResult = {
   id: string;
-  source: "Archive.org" | "Pexels" | "Pixabay" | "Wikimedia" | "DataForSEO";
+  source: "Archive.org" | "Pexels" | "Pixabay" | "Wikimedia" | "SerpApi";
   type: "video" | "photo";
   title: string;
   thumbnailUrl: string;
@@ -372,63 +372,55 @@ export async function searchWikimedia(query: string, limit: number = 3): Promise
   }
 }
 
-// ─── DataForSEO Google Images (via server proxy) ───────────────────────────
+// ─── SerpApi Google Images (via server proxy) ──────────────────────────────
 
-export async function searchDataForSeoImages(
+export async function searchSerpApiImages(
   query: string,
   count: number = 20
 ): Promise<SearchResult[]> {
-  console.log("[DataForSEO] Requesting:", query, "count:", count);
-
-  const res = await fetch("/api/proxy/dataforseo-images", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ query, count }),
-  });
-
-  console.log("[DataForSEO] Status:", res.status);
+  const res = await fetch(
+    `/api/proxy/serpapi-images?query=${encodeURIComponent(query)}&count=${count}`
+  );
 
   if (res.status === 400) {
     const err = await res.json();
-    console.warn("[DataForSEO] Key error:", err);
-    throw new Error(err.error || "DataForSEO credentials not configured");
+    throw new Error(err.error || "SerpApi key not configured");
+  }
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || `SerpApi error ${res.status}`);
   }
 
   const data = await res.json();
-  console.log("[DataForSEO] Response status_code:", data?.status_code, "tasks:", data?.tasks?.length);
-
-  if (data?.error) {
-    throw new Error(data.error);
-  }
-
-  const items: any[] = data?.tasks?.[0]?.result?.[0]?.items ?? [];
-  console.log("[DataForSEO] Items count:", items.length);
+  const items: any[] = data?.images_results ?? [];
 
   const results: SearchResult[] = [];
 
   for (const item of items) {
-    if (item.type !== "images_element") continue;
-
-    // source_url = direct image file URL; image_url = Google-cached thumbnail
-    const downloadUrl = item.source_url || item.image_url || "";
-    const thumbnailUrl = item.image_url || item.source_url || "";
+    const downloadUrl = item.original || item.thumbnail || "";
+    const thumbnailUrl = item.thumbnail || item.original || "";
     if (!downloadUrl) continue;
 
-    const width: number = item.width || 0;
-    const height: number = item.height || 0;
+    const width: number = item.original_width || 0;
+    const height: number = item.original_height || 0;
+
+    // Extract readable domain from source URL
+    let displayUrl = "";
+    try {
+      displayUrl = new URL(item.link || item.original || "").hostname.replace("www.", "");
+    } catch {}
 
     results.push({
-      id: `dfs_${results.length}_${encodeURIComponent(downloadUrl).slice(0, 30)}`,
-      source: "DataForSEO",
+      id: `serp_${results.length}_${encodeURIComponent(downloadUrl).slice(0, 20)}`,
+      source: "SerpApi",
       type: "photo",
-      title: item.title || item.alt || "Google Image",
+      title: item.title || "Google Image",
       thumbnailUrl,
-      url: item.url || downloadUrl,
+      url: item.link || downloadUrl,
       downloadUrl,
       qualityBadge: width && height ? `${width}×${height}` : "Web",
-      metadata: {
-        displayUrl: item.breadcrumb || item.url?.match(/^https?:\/\/([^/]+)/)?.[1] || "",
-      },
+      metadata: { displayUrl },
     });
   }
 

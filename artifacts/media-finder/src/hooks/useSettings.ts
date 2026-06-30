@@ -7,7 +7,7 @@ export type Settings = {
   // Key presence flags — actual values live on server, never in browser
   pexelsKeySet: boolean;
   pixabayKeySet: boolean;
-  dataForSeoKeySet: boolean;
+  serpApiKeySet: boolean;
 };
 
 const defaultSettings: Settings = {
@@ -16,10 +16,10 @@ const defaultSettings: Settings = {
   autoModeDefault: true,
   pexelsKeySet: false,
   pixabayKeySet: false,
-  dataForSeoKeySet: false,
+  serpApiKeySet: false,
 };
 
-const STORAGE_KEY = "media_finder_settings_v3";
+const STORAGE_KEY = "media_finder_settings_v4";
 
 export function useSettings() {
   const [settings, setSettings] = useState<Settings>(() => {
@@ -39,7 +39,7 @@ export function useSettings() {
           ...prev,
           pexelsKeySet: Boolean(data.pexelsSet),
           pixabayKeySet: Boolean(data.pixabaySet),
-          dataForSeoKeySet: Boolean(data.dataForSeoSet),
+          serpApiKeySet: Boolean(data.serpApiSet),
         }));
       })
       .catch(() => {});
@@ -47,7 +47,7 @@ export function useSettings() {
 
   // Persist non-key settings to localStorage
   useEffect(() => {
-    const { pexelsKeySet: _p, pixabayKeySet: _px, dataForSeoKeySet: _d, ...toSave } = settings;
+    const { pexelsKeySet: _p, pixabayKeySet: _px, serpApiKeySet: _s, ...toSave } = settings;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
   }, [settings]);
 
@@ -63,7 +63,7 @@ export function useSettings() {
         ...prev,
         pexelsKeySet: Boolean(data.pexelsSet),
         pixabayKeySet: Boolean(data.pixabaySet),
-        dataForSeoKeySet: Boolean(data.dataForSeoSet),
+        serpApiKeySet: Boolean(data.serpApiSet),
       }));
     } catch {}
   };

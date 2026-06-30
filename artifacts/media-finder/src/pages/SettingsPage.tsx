@@ -20,20 +20,19 @@ export default function SettingsPage() {
 
   const [pexelsInput, setPexelsInput] = useState("");
   const [pixabayInput, setPixabayInput] = useState("");
-  const [dfsLoginInput, setDfsLoginInput] = useState("");
-  const [dfsPasswordInput, setDfsPasswordInput] = useState("");
+  const [serpApiInput, setSerpApiInput] = useState("");
 
   const [showPexels, setShowPexels] = useState(false);
   const [showPixabay, setShowPixabay] = useState(false);
-  const [showDfsPassword, setShowDfsPassword] = useState(false);
+  const [showSerpApi, setShowSerpApi] = useState(false);
 
   const [savingPexels, setSavingPexels] = useState(false);
   const [savingPixabay, setSavingPixabay] = useState(false);
-  const [savingDfs, setSavingDfs] = useState(false);
+  const [savingSerpApi, setSavingSerpApi] = useState(false);
 
   const [testingPexels, setTestingPexels] = useState(false);
   const [testingPixabay, setTestingPixabay] = useState(false);
-  const [testingDfs, setTestingDfs] = useState(false);
+  const [testingSerpApi, setTestingSerpApi] = useState(false);
 
   const savePexels = async () => {
     if (!pexelsInput.trim()) return;
@@ -83,45 +82,38 @@ export default function SettingsPage() {
     }
   };
 
-  const saveDataForSeo = async () => {
-    if (!dfsLoginInput.trim() || !dfsPasswordInput.trim()) {
-      toast({ title: "Both Login and Password are required", variant: "destructive" });
-      return;
-    }
-    setSavingDfs(true);
+  const saveSerpApi = async () => {
+    if (!serpApiInput.trim()) return;
+    setSavingSerpApi(true);
     try {
       const r = await fetch("/api/keys", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          dataForSeoLogin: dfsLoginInput.trim(),
-          dataForSeoPassword: dfsPasswordInput.trim(),
-        }),
+        body: JSON.stringify({ serpApiKey: serpApiInput.trim() }),
       });
       const data = await r.json();
       if (r.ok) {
-        updateSettings({ dataForSeoKeySet: data.dataForSeoSet });
-        setDfsLoginInput("");
-        setDfsPasswordInput("");
-        toast({ title: "DataForSEO credentials saved" });
+        updateSettings({ serpApiKeySet: data.serpApiSet });
+        setSerpApiInput("");
+        toast({ title: "SerpApi key saved" });
       } else {
-        toast({ title: "Failed to save DataForSEO credentials", variant: "destructive" });
+        toast({ title: "Failed to save SerpApi key", variant: "destructive" });
       }
     } catch {
       toast({ title: "Server unreachable", variant: "destructive" });
     } finally {
-      setSavingDfs(false);
+      setSavingSerpApi(false);
     }
   };
 
-  const clearKey = async (which: "pexels" | "pixabay" | "dataforseo") => {
+  const clearKey = async (which: "pexels" | "pixabay" | "serpapi") => {
     try {
       const r = await fetch(`/api/keys?which=${which}`, { method: "DELETE" });
       if (r.ok) {
         if (which === "pexels") updateSettings({ pexelsKeySet: false });
         else if (which === "pixabay") updateSettings({ pixabayKeySet: false });
-        else updateSettings({ dataForSeoKeySet: false });
-        const labels: Record<string, string> = { pexels: "Pexels", pixabay: "Pixabay", dataforseo: "DataForSEO" };
+        else updateSettings({ serpApiKeySet: false });
+        const labels: Record<string, string> = { pexels: "Pexels", pixabay: "Pixabay", serpapi: "SerpApi" };
         toast({ title: `${labels[which]} key cleared` });
       }
     } catch {
@@ -163,20 +155,20 @@ export default function SettingsPage() {
     }
   };
 
-  const testDataForSeo = async () => {
-    setTestingDfs(true);
+  const testSerpApi = async () => {
+    setTestingSerpApi(true);
     try {
-      const r = await fetch("/api/proxy/dataforseo-images/test");
+      const r = await fetch("/api/proxy/serpapi-images/test");
       const data = await r.json();
       if (data.valid) {
-        toast({ title: "✅ DataForSEO credentials valid", description: `Got ${data.items} images in test query` });
+        toast({ title: "✅ SerpApi key valid", description: `Got ${data.images} image(s) in test query` });
       } else {
-        toast({ title: "❌ DataForSEO test failed", description: data.reason || `Status ${data.status}`, variant: "destructive" });
+        toast({ title: "❌ SerpApi test failed", description: data.reason || `Status ${data.status}`, variant: "destructive" });
       }
     } catch {
       toast({ title: "❌ Test failed — server unreachable", variant: "destructive" });
     } finally {
-      setTestingDfs(false);
+      setTestingSerpApi(false);
     }
   };
 
@@ -291,61 +283,48 @@ export default function SettingsPage() {
             </div>
           </div>
 
-          {/* DataForSEO */}
+          {/* SerpApi */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <label className="font-medium text-sm">DataForSEO Google Images</label>
-                <KeyStatusBadge set={settings.dataForSeoKeySet} />
+                <label className="font-medium text-sm">SerpApi Key</label>
+                <KeyStatusBadge set={settings.serpApiKeySet} />
               </div>
-              <a href="https://app.dataforseo.com/register" target="_blank" rel="noreferrer" className="text-[#e85d04] text-xs hover:underline">
-                Get account →
+              <a href="https://serpapi.com/manage-api-key" target="_blank" rel="noreferrer" className="text-[#e85d04] text-xs hover:underline">
+                Get free key →
               </a>
             </div>
             <p className="text-xs text-muted-foreground leading-relaxed">
-              Uses{" "}
-              <a href="https://docs.dataforseo.com/v3/serp/google/images/live/advanced/" target="_blank" rel="noreferrer" className="text-[#e85d04] hover:underline">
-                DataForSEO SERP API (Live · Advanced)
+              Used for{" "}
+              <a href="https://serpapi.com/google-images-api" target="_blank" rel="noreferrer" className="text-[#e85d04] hover:underline">
+                Google Images results
               </a>
-              . Login and Password are from your DataForSEO account (Basic Auth). Pay-per-use pricing.
+              . Free plan: 100 searches/month, no card required.
             </p>
-            <div className="space-y-2">
-              <Input
-                type="text"
-                value={dfsLoginInput}
-                onChange={(e) => setDfsLoginInput(e.target.value)}
-                placeholder={settings.dataForSeoKeySet ? "Enter new Login to replace…" : "DataForSEO Login (email)"}
-                className="bg-[#1e1e1e] border-[#2a2a2a]"
-              />
-              <div className="relative">
+            <div className="flex gap-2">
+              <div className="relative flex-1">
                 <Input
-                  type={showDfsPassword ? "text" : "password"}
-                  value={dfsPasswordInput}
-                  onChange={(e) => setDfsPasswordInput(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter") saveDataForSeo(); }}
-                  placeholder={settings.dataForSeoKeySet ? "Enter new Password to replace…" : "DataForSEO Password"}
+                  type={showSerpApi ? "text" : "password"}
+                  value={serpApiInput}
+                  onChange={(e) => setSerpApiInput(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") saveSerpApi(); }}
+                  placeholder={settings.serpApiKeySet ? "Enter new key to replace…" : "Paste your SerpApi key here"}
                   className="pr-10 bg-[#1e1e1e] border-[#2a2a2a]"
                 />
-                <button type="button" onClick={() => setShowDfsPassword((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
-                  {showDfsPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                <button type="button" onClick={() => setShowSerpApi((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+                  {showSerpApi ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
-            </div>
-            <div className="flex gap-2">
-              <Button
-                onClick={saveDataForSeo}
-                disabled={savingDfs || !dfsLoginInput.trim() || !dfsPasswordInput.trim()}
-                className="bg-[#e85d04] hover:bg-[#c84e03] text-white border-none"
-              >
-                {savingDfs ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save"}
+              <Button onClick={saveSerpApi} disabled={savingSerpApi || !serpApiInput.trim()} className="bg-[#e85d04] hover:bg-[#c84e03] text-white border-none">
+                {savingSerpApi ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save"}
               </Button>
-              {settings.dataForSeoKeySet && (
-                <Button variant="outline" onClick={testDataForSeo} disabled={testingDfs} className="border-[#2a2a2a]">
-                  {testingDfs ? <Loader2 className="w-4 h-4 animate-spin" /> : "Test"}
+              {settings.serpApiKeySet && (
+                <Button variant="outline" onClick={testSerpApi} disabled={testingSerpApi} className="border-[#2a2a2a]">
+                  {testingSerpApi ? <Loader2 className="w-4 h-4 animate-spin" /> : "Test"}
                 </Button>
               )}
-              {settings.dataForSeoKeySet && (
-                <Button variant="ghost" size="icon" onClick={() => clearKey("dataforseo")} className="text-muted-foreground hover:text-red-400" title="Clear credentials">
+              {settings.serpApiKeySet && (
+                <Button variant="ghost" size="icon" onClick={() => clearKey("serpapi")} className="text-muted-foreground hover:text-red-400" title="Clear key">
                   <Trash2 className="w-4 h-4" />
                 </Button>
               )}

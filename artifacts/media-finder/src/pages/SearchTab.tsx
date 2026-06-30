@@ -10,7 +10,7 @@ import {
   searchPexels,
   searchPixabay,
   searchWikimedia,
-  searchDataForSeoImages,
+  searchSerpApiImages,
   SearchResult,
 } from "@/lib/search";
 import { downloadFile, cleanFilename } from "@/lib/download";
@@ -30,7 +30,7 @@ import {
 type SourceStatus = "idle" | "loading" | "done" | "error";
 type SourceState = { status: SourceStatus; results: SearchResult[]; error?: string };
 
-const SOURCES = ["Archive.org", "Pexels", "Pixabay", "Wikimedia", "DataForSEO"] as const;
+const SOURCES = ["Archive.org", "Pexels", "Pixabay", "Wikimedia", "SerpApi"] as const;
 type SourceName = (typeof SOURCES)[number];
 
 const SOURCE_LABELS: Record<SourceName, string> = {
@@ -38,7 +38,7 @@ const SOURCE_LABELS: Record<SourceName, string> = {
   Pexels: "🎬 PEXELS — Stock Footage & Photos",
   Pixabay: "🖼 PIXABAY — Stock Footage & Photos",
   Wikimedia: "📷 WIKIMEDIA — Press Photos & Documentation",
-  DataForSEO: "🔍 DATAFORSEO — Google Images",
+  SerpApi: "🔍 SERPAPI — Google Images",
 };
 
 const SOURCE_BADGE_CLASS: Record<SourceName, string> = {
@@ -46,7 +46,7 @@ const SOURCE_BADGE_CLASS: Record<SourceName, string> = {
   Pexels: "bg-green-700 text-white",
   Pixabay: "bg-blue-700 text-white",
   Wikimedia: "bg-slate-600 text-white",
-  DataForSEO: "bg-red-700 text-white",
+  SerpApi: "bg-red-700 text-white",
 };
 
 const SOURCE_DOT: Record<SourceName, string> = {
@@ -54,7 +54,7 @@ const SOURCE_DOT: Record<SourceName, string> = {
   Pexels: "bg-green-500",
   Pixabay: "bg-blue-500",
   Wikimedia: "bg-slate-400",
-  DataForSEO: "bg-red-500",
+  SerpApi: "bg-red-500",
 };
 
 function emptySourceState(): SourceState {
@@ -85,7 +85,7 @@ export default function SearchTab() {
     Pexels: emptySourceState(),
     Pixabay: emptySourceState(),
     Wikimedia: emptySourceState(),
-    DataForSEO: emptySourceState(),
+    SerpApi: emptySourceState(),
   });
 
   const [hasSearched, setHasSearched] = useState(false);
@@ -151,21 +151,20 @@ export default function SearchTab() {
     }
   }, [settings.resultsPerSource, setSourceState]);
 
-  const runDataForSeo = useCallback(async (q: string) => {
-    if (!settings.dataForSeoKeySet) {
-      setSourceState("DataForSEO", { status: "done", results: [] });
+  const runSerpApi = useCallback(async (q: string) => {
+    if (!settings.serpApiKeySet) {
+      setSourceState("SerpApi", { status: "done", results: [] });
       return;
     }
-    setSourceState("DataForSEO", { status: "loading", results: [], error: undefined });
+    setSourceState("SerpApi", { status: "loading", results: [], error: undefined });
     try {
-      // Use resultsPerSource * 4 as the image count for DataForSEO (it returns web images)
       const count = Math.max(10, settings.resultsPerSource * 4);
-      const results = await searchDataForSeoImages(q, count);
-      setSourceState("DataForSEO", { status: "done", results });
+      const results = await searchSerpApiImages(q, count);
+      setSourceState("SerpApi", { status: "done", results });
     } catch (err: any) {
-      setSourceState("DataForSEO", { status: "error", results: [], error: err?.message || "Request failed" });
+      setSourceState("SerpApi", { status: "error", results: [], error: err?.message || "Request failed" });
     }
-  }, [settings.dataForSeoKeySet, settings.resultsPerSource, setSourceState]);
+  }, [settings.serpApiKeySet, settings.resultsPerSource, setSourceState]);
 
   const performSearch = useCallback(async (overrideQuery?: string) => {
     const q = (overrideQuery ?? query).trim();
@@ -175,6 +174,7 @@ export default function SearchTab() {
     setHasSearched(true);
 
     const typeFilter = getTypeFilter();
+
     const promises: Promise<void>[] = [];
 
     if (typeFilter !== "photo") {
@@ -188,14 +188,14 @@ export default function SearchTab() {
 
     if (typeFilter !== "video") {
       promises.push(runWikimedia(q));
-      promises.push(runDataForSeo(q));
+      promises.push(runSerpApi(q));
     } else {
       setSourceState("Wikimedia", { status: "done", results: [] });
-      setSourceState("DataForSEO", { status: "done", results: [] });
+      setSourceState("SerpApi", { status: "done", results: [] });
     }
 
     await Promise.allSettled(promises);
-  }, [query, getTypeFilter, runArchive, runPexels, runPixabay, runWikimedia, runDataForSeo, setSourceState]);
+  }, [query, runArchive, runPexels, runPixabay, runWikimedia, runSerpApi, setSourceState]);
 
   const retrySource = (name: SourceName) => {
     const q = query.trim();
@@ -204,7 +204,7 @@ export default function SearchTab() {
     else if (name === "Pexels") runPexels(q, typeFilter);
     else if (name === "Pixabay") runPixabay(q, typeFilter);
     else if (name === "Wikimedia") runWikimedia(q);
-    else if (name === "DataForSEO") runDataForSeo(q);
+    else if (name === "SerpApi") runSerpApi(q);
   };
 
   const isAnyLoading = SOURCES.some((s) => sources[s].status === "loading");
@@ -345,13 +345,13 @@ export default function SearchTab() {
 
   const missingPexels = !settings.pexelsKeySet;
   const missingPixabay = !settings.pixabayKeySet;
-  const missingDataForSeo = !settings.dataForSeoKeySet;
+  const missingSerpApi = !settings.serpApiKeySet;
 
   return (
     <div className="space-y-4 animate-in fade-in duration-300">
 
       {/* Missing key banners */}
-      {(missingPexels || missingPixabay || missingDataForSeo) && (
+      {(missingPexels || missingPixabay || missingSerpApi) && (
         <div className="space-y-2">
           {missingPexels && (
             <div className="flex items-center gap-2 bg-yellow-950/40 border border-yellow-700/40 rounded-lg px-4 py-2.5 text-sm text-yellow-300">
@@ -375,15 +375,15 @@ export default function SearchTab() {
               </span>
             </div>
           )}
-          {missingDataForSeo && (
+          {missingSerpApi && (
             <div className="flex items-center gap-2 bg-yellow-950/40 border border-yellow-700/40 rounded-lg px-4 py-2.5 text-sm text-yellow-300">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>
-                DataForSEO not configured —{" "}
+                SerpApi key missing —{" "}
                 <button className="underline font-medium hover:text-yellow-100" onClick={() => window.dispatchEvent(new CustomEvent("navigate-to-settings"))}>
-                  add Login + Password in Settings
+                  add in Settings
                 </button>{" "}
-                for Google Images results
+                for Google Images results (free: 100/mo, no card)
               </span>
             </div>
           )}
@@ -414,7 +414,7 @@ export default function SearchTab() {
 
         <div className="flex gap-2 max-w-4xl mx-auto overflow-x-auto pb-1">
           <Filter className="w-4 h-4 text-muted-foreground mr-1 shrink-0 self-center" />
-          {["all", "video", "photo", "1080p+", "2000-2010", "2010-2015"].map((f) => (
+          {["all", "video", "photo"].map((f) => (
             <Button
               key={f}
               variant={activeFilter === f ? "default" : "outline"}
@@ -426,7 +426,7 @@ export default function SearchTab() {
                   : "border-[#2a2a2a] text-muted-foreground hover:text-foreground"
               }`}
             >
-              {f === "all" ? "All" : f === "video" ? "Video only" : f === "photo" ? "Photo only" : f}
+              {f === "all" ? "All" : f === "video" ? "Video only" : "Photo only"}
             </Button>
           ))}
         </div>
@@ -443,7 +443,7 @@ export default function SearchTab() {
                 <span className="font-medium text-foreground/80 truncate">{name}</span>
                 {renderStatusIcon(s.status, s.results.length)}
                 <span className="ml-auto text-muted-foreground shrink-0">
-                  {s.status === "loading" ? "..." : s.status === "error" ? "Error" : `${s.results.length}`}
+                  {s.status === "loading" ? "..." : s.status === "error" ? "Err" : `${s.results.length}`}
                 </span>
               </div>
             );
@@ -469,7 +469,7 @@ export default function SearchTab() {
           const missingKey =
             (name === "Pexels" && missingPexels) ||
             (name === "Pixabay" && missingPixabay) ||
-            (name === "DataForSEO" && missingDataForSeo);
+            (name === "SerpApi" && missingSerpApi);
 
           return (
             <div key={name} className="space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-500">
@@ -504,7 +504,7 @@ export default function SearchTab() {
               {s.status === "done" && s.results.length === 0 && (
                 <div className="text-sm text-muted-foreground bg-[#141414] border border-[#2a2a2a] rounded-lg px-4 py-3">
                   {missingKey
-                    ? `${name} credentials not set — add them in Settings`
+                    ? `${name} key not set — add it in Settings`
                     : name === "Archive.org"
                     ? 'No Archive.org results. Try shorter keywords — e.g. "Toyota Camry commercial"'
                     : "No results — try simpler keywords"}
@@ -527,8 +527,8 @@ export default function SearchTab() {
           <SearchIcon className="w-16 h-16 opacity-20" />
           <p className="text-lg font-medium">Search for car commercials, reviews, and press photos</p>
           <p className="text-sm max-w-sm">
-            Searches Archive.org, Pexels, Pixabay, Wikimedia, and Google Images (via DataForSEO) simultaneously.
-            Add credentials in{" "}
+            Searches Archive.org, Pexels, Pixabay, Wikimedia, and Google Images (via SerpApi) simultaneously.
+            Add keys in{" "}
             <button
               className="text-[#e85d04] underline hover:text-[#e85d04]/80"
               onClick={() => window.dispatchEvent(new CustomEvent("navigate-to-settings"))}
