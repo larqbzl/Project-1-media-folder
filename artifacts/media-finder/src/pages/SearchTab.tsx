@@ -10,7 +10,7 @@ import {
   searchPexels,
   searchPixabay,
   searchWikimedia,
-  searchGoogleImages,
+  searchDataForSeoImages,
   SearchResult,
 } from "@/lib/search";
 import { downloadFile, cleanFilename } from "@/lib/download";
@@ -28,14 +28,9 @@ import {
 } from "lucide-react";
 
 type SourceStatus = "idle" | "loading" | "done" | "error";
+type SourceState = { status: SourceStatus; results: SearchResult[]; error?: string };
 
-type SourceState = {
-  status: SourceStatus;
-  results: SearchResult[];
-  error?: string;
-};
-
-const SOURCES = ["Archive.org", "Pexels", "Pixabay", "Wikimedia", "Google"] as const;
+const SOURCES = ["Archive.org", "Pexels", "Pixabay", "Wikimedia", "DataForSEO"] as const;
 type SourceName = (typeof SOURCES)[number];
 
 const SOURCE_LABELS: Record<SourceName, string> = {
@@ -43,7 +38,7 @@ const SOURCE_LABELS: Record<SourceName, string> = {
   Pexels: "🎬 PEXELS — Stock Footage & Photos",
   Pixabay: "🖼 PIXABAY — Stock Footage & Photos",
   Wikimedia: "📷 WIKIMEDIA — Press Photos & Documentation",
-  Google: "🔍 GOOGLE — Web Images",
+  DataForSEO: "🔍 DATAFORSEO — Google Images",
 };
 
 const SOURCE_BADGE_CLASS: Record<SourceName, string> = {
@@ -51,7 +46,7 @@ const SOURCE_BADGE_CLASS: Record<SourceName, string> = {
   Pexels: "bg-green-700 text-white",
   Pixabay: "bg-blue-700 text-white",
   Wikimedia: "bg-slate-600 text-white",
-  Google: "bg-red-700 text-white",
+  DataForSEO: "bg-red-700 text-white",
 };
 
 const SOURCE_DOT: Record<SourceName, string> = {
@@ -59,7 +54,7 @@ const SOURCE_DOT: Record<SourceName, string> = {
   Pexels: "bg-green-500",
   Pixabay: "bg-blue-500",
   Wikimedia: "bg-slate-400",
-  Google: "bg-red-500",
+  DataForSEO: "bg-red-500",
 };
 
 function emptySourceState(): SourceState {
@@ -90,7 +85,7 @@ export default function SearchTab() {
     Pexels: emptySourceState(),
     Pixabay: emptySourceState(),
     Wikimedia: emptySourceState(),
-    Google: emptySourceState(),
+    DataForSEO: emptySourceState(),
   });
 
   const [hasSearched, setHasSearched] = useState(false);
@@ -108,121 +103,99 @@ export default function SearchTab() {
     return "all";
   };
 
-  const runArchive = useCallback(
-    async (q: string) => {
-      setSourceState("Archive.org", { status: "loading", results: [], error: undefined });
-      try {
-        const results = await searchArchive(q, settings.resultsPerSource);
-        setSourceState("Archive.org", { status: "done", results });
-      } catch (err: any) {
-        console.error("[SearchTab] Archive.org error:", err);
-        setSourceState("Archive.org", { status: "error", results: [], error: err?.message || "Request failed" });
-      }
-    },
-    [settings.resultsPerSource, setSourceState]
-  );
+  const runArchive = useCallback(async (q: string) => {
+    setSourceState("Archive.org", { status: "loading", results: [], error: undefined });
+    try {
+      const results = await searchArchive(q, settings.resultsPerSource);
+      setSourceState("Archive.org", { status: "done", results });
+    } catch (err: any) {
+      setSourceState("Archive.org", { status: "error", results: [], error: err?.message || "Request failed" });
+    }
+  }, [settings.resultsPerSource, setSourceState]);
 
-  const runPexels = useCallback(
-    async (q: string, typeFilter: "all" | "video" | "photo") => {
-      if (!settings.pexelsKeySet) {
-        setSourceState("Pexels", { status: "done", results: [], error: undefined });
-        return;
-      }
-      setSourceState("Pexels", { status: "loading", results: [], error: undefined });
-      try {
-        const results = await searchPexels(q, settings.resultsPerSource, typeFilter);
-        setSourceState("Pexels", { status: "done", results });
-      } catch (err: any) {
-        console.error("[SearchTab] Pexels error:", err);
-        setSourceState("Pexels", { status: "error", results: [], error: err?.message || "Request failed" });
-      }
-    },
-    [settings.pexelsKeySet, settings.resultsPerSource, setSourceState]
-  );
+  const runPexels = useCallback(async (q: string, typeFilter: "all" | "video" | "photo") => {
+    if (!settings.pexelsKeySet) {
+      setSourceState("Pexels", { status: "done", results: [] });
+      return;
+    }
+    setSourceState("Pexels", { status: "loading", results: [], error: undefined });
+    try {
+      const results = await searchPexels(q, settings.resultsPerSource, typeFilter);
+      setSourceState("Pexels", { status: "done", results });
+    } catch (err: any) {
+      setSourceState("Pexels", { status: "error", results: [], error: err?.message || "Request failed" });
+    }
+  }, [settings.pexelsKeySet, settings.resultsPerSource, setSourceState]);
 
-  const runPixabay = useCallback(
-    async (q: string, typeFilter: "all" | "video" | "photo") => {
-      if (!settings.pixabayKeySet) {
-        setSourceState("Pixabay", { status: "done", results: [], error: undefined });
-        return;
-      }
-      setSourceState("Pixabay", { status: "loading", results: [], error: undefined });
-      try {
-        const results = await searchPixabay(q, settings.resultsPerSource, typeFilter);
-        setSourceState("Pixabay", { status: "done", results });
-      } catch (err: any) {
-        console.error("[SearchTab] Pixabay error:", err);
-        setSourceState("Pixabay", { status: "error", results: [], error: err?.message || "Request failed" });
-      }
-    },
-    [settings.pixabayKeySet, settings.resultsPerSource, setSourceState]
-  );
+  const runPixabay = useCallback(async (q: string, typeFilter: "all" | "video" | "photo") => {
+    if (!settings.pixabayKeySet) {
+      setSourceState("Pixabay", { status: "done", results: [] });
+      return;
+    }
+    setSourceState("Pixabay", { status: "loading", results: [], error: undefined });
+    try {
+      const results = await searchPixabay(q, settings.resultsPerSource, typeFilter);
+      setSourceState("Pixabay", { status: "done", results });
+    } catch (err: any) {
+      setSourceState("Pixabay", { status: "error", results: [], error: err?.message || "Request failed" });
+    }
+  }, [settings.pixabayKeySet, settings.resultsPerSource, setSourceState]);
 
-  const runWikimedia = useCallback(
-    async (q: string) => {
-      setSourceState("Wikimedia", { status: "loading", results: [], error: undefined });
-      try {
-        const results = await searchWikimedia(q, settings.resultsPerSource);
-        setSourceState("Wikimedia", { status: "done", results });
-      } catch (err: any) {
-        console.error("[SearchTab] Wikimedia error:", err);
-        setSourceState("Wikimedia", { status: "error", results: [], error: err?.message || "Request failed" });
-      }
-    },
-    [settings.resultsPerSource, setSourceState]
-  );
+  const runWikimedia = useCallback(async (q: string) => {
+    setSourceState("Wikimedia", { status: "loading", results: [], error: undefined });
+    try {
+      const results = await searchWikimedia(q, settings.resultsPerSource);
+      setSourceState("Wikimedia", { status: "done", results });
+    } catch (err: any) {
+      setSourceState("Wikimedia", { status: "error", results: [], error: err?.message || "Request failed" });
+    }
+  }, [settings.resultsPerSource, setSourceState]);
 
-  const runGoogle = useCallback(
-    async (q: string) => {
-      if (!settings.googleKeySet) {
-        setSourceState("Google", { status: "done", results: [], error: undefined });
-        return;
-      }
-      setSourceState("Google", { status: "loading", results: [], error: undefined });
-      try {
-        const results = await searchGoogleImages(q, settings.resultsPerSource);
-        setSourceState("Google", { status: "done", results });
-      } catch (err: any) {
-        console.error("[SearchTab] Google error:", err);
-        setSourceState("Google", { status: "error", results: [], error: err?.message || "Request failed" });
-      }
-    },
-    [settings.googleKeySet, settings.resultsPerSource, setSourceState]
-  );
+  const runDataForSeo = useCallback(async (q: string) => {
+    if (!settings.dataForSeoKeySet) {
+      setSourceState("DataForSEO", { status: "done", results: [] });
+      return;
+    }
+    setSourceState("DataForSEO", { status: "loading", results: [], error: undefined });
+    try {
+      // Use resultsPerSource * 4 as the image count for DataForSEO (it returns web images)
+      const count = Math.max(10, settings.resultsPerSource * 4);
+      const results = await searchDataForSeoImages(q, count);
+      setSourceState("DataForSEO", { status: "done", results });
+    } catch (err: any) {
+      setSourceState("DataForSEO", { status: "error", results: [], error: err?.message || "Request failed" });
+    }
+  }, [settings.dataForSeoKeySet, settings.resultsPerSource, setSourceState]);
 
-  const performSearch = useCallback(
-    async (overrideQuery?: string) => {
-      const q = (overrideQuery ?? query).trim();
-      if (!q) return;
+  const performSearch = useCallback(async (overrideQuery?: string) => {
+    const q = (overrideQuery ?? query).trim();
+    if (!q) return;
 
-      setPlaying(null);
-      setHasSearched(true);
+    setPlaying(null);
+    setHasSearched(true);
 
-      const typeFilter = getTypeFilter();
+    const typeFilter = getTypeFilter();
+    const promises: Promise<void>[] = [];
 
-      const promises: Promise<void>[] = [];
+    if (typeFilter !== "photo") {
+      promises.push(runArchive(q));
+    } else {
+      setSourceState("Archive.org", { status: "done", results: [] });
+    }
 
-      if (typeFilter !== "photo") {
-        promises.push(runArchive(q));
-      } else {
-        setSourceState("Archive.org", { status: "done", results: [] });
-      }
+    promises.push(runPexels(q, typeFilter));
+    promises.push(runPixabay(q, typeFilter));
 
-      promises.push(runPexels(q, typeFilter));
-      promises.push(runPixabay(q, typeFilter));
+    if (typeFilter !== "video") {
+      promises.push(runWikimedia(q));
+      promises.push(runDataForSeo(q));
+    } else {
+      setSourceState("Wikimedia", { status: "done", results: [] });
+      setSourceState("DataForSEO", { status: "done", results: [] });
+    }
 
-      if (typeFilter !== "video") {
-        promises.push(runWikimedia(q));
-        promises.push(runGoogle(q));
-      } else {
-        setSourceState("Wikimedia", { status: "done", results: [] });
-        setSourceState("Google", { status: "done", results: [] });
-      }
-
-      await Promise.allSettled(promises);
-    },
-    [query, getTypeFilter, runArchive, runPexels, runPixabay, runWikimedia, runGoogle, setSourceState]
-  );
+    await Promise.allSettled(promises);
+  }, [query, getTypeFilter, runArchive, runPexels, runPixabay, runWikimedia, runDataForSeo, setSourceState]);
 
   const retrySource = (name: SourceName) => {
     const q = query.trim();
@@ -231,27 +204,18 @@ export default function SearchTab() {
     else if (name === "Pexels") runPexels(q, typeFilter);
     else if (name === "Pixabay") runPixabay(q, typeFilter);
     else if (name === "Wikimedia") runWikimedia(q);
-    else if (name === "Google") runGoogle(q);
+    else if (name === "DataForSEO") runDataForSeo(q);
   };
 
   const isAnyLoading = SOURCES.some((s) => sources[s].status === "loading");
-
   const totalResults = SOURCES.reduce((acc, s) => acc + sources[s].results.length, 0);
   const activeSourceCount = SOURCES.filter((s) => sources[s].results.length > 0).length;
 
-  const missingPexels = !settings.pexelsKeySet;
-  const missingPixabay = !settings.pixabayKeySet;
-  const missingGoogle = !settings.googleKeySet;
-
   const renderStatusIcon = (status: SourceStatus, count: number) => {
-    if (status === "loading")
-      return <Loader2 className="w-4 h-4 animate-spin text-yellow-400" />;
-    if (status === "error")
-      return <XCircle className="w-4 h-4 text-red-400" />;
-    if (status === "done" && count > 0)
-      return <CheckCircle2 className="w-4 h-4 text-green-400" />;
-    if (status === "done" && count === 0)
-      return <XCircle className="w-4 h-4 text-muted-foreground" />;
+    if (status === "loading") return <Loader2 className="w-4 h-4 animate-spin text-yellow-400" />;
+    if (status === "error") return <XCircle className="w-4 h-4 text-red-400" />;
+    if (status === "done" && count > 0) return <CheckCircle2 className="w-4 h-4 text-green-400" />;
+    if (status === "done" && count === 0) return <XCircle className="w-4 h-4 text-muted-foreground" />;
     return null;
   };
 
@@ -263,18 +227,11 @@ export default function SearchTab() {
     return (
       <Card
         key={r.id}
-        data-testid={`card-result-${r.id}`}
         className="overflow-hidden border border-[#2a2a2a] bg-[#141414] hover:bg-[#1e1e1e] transition-colors flex flex-col group animate-in fade-in duration-300"
       >
-        {/* Thumbnail */}
         <div className="relative aspect-video bg-black flex items-center justify-center overflow-hidden">
           {playing === r.id ? (
-            <video
-              src={r.downloadUrl}
-              controls
-              autoPlay
-              className="w-full h-full object-contain"
-            />
+            <video src={r.downloadUrl} controls autoPlay className="w-full h-full object-contain" />
           ) : (
             <>
               <img
@@ -286,8 +243,6 @@ export default function SearchTab() {
                     "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='225' fill='%23222'%3E%3Crect width='400' height='225'/%3E%3Ctext x='50%25' y='50%25' fill='%23555' font-size='14' text-anchor='middle' dominant-baseline='middle'%3ENo Preview%3C/text%3E%3C/svg%3E";
                 }}
               />
-
-              {/* Badges overlay */}
               <div className="absolute top-2 left-2 flex gap-1 flex-wrap">
                 <Badge className={`text-xs font-bold border-none ${SOURCE_BADGE_CLASS[r.source]}`}>
                   {r.source}
@@ -298,23 +253,16 @@ export default function SearchTab() {
                   {r.qualityBadge}
                 </Badge>
                 {isLarge && (
-                  <Badge className="bg-yellow-600 text-black border-none text-xs font-bold">
-                    Large file
-                  </Badge>
+                  <Badge className="bg-yellow-600 text-black border-none text-xs font-bold">Large file</Badge>
                 )}
               </div>
-
-              {/* Duration badge bottom-right */}
               {r.metadata?.duration != null && (
                 <div className="absolute bottom-2 right-2 bg-black/80 backdrop-blur px-2 py-0.5 rounded text-xs font-mono text-white">
                   {formatDuration(r.metadata.duration)}
                 </div>
               )}
-
-              {/* Play button */}
               {r.type === "video" && r.downloadUrl && (
                 <button
-                  data-testid={`button-play-${r.id}`}
                   onClick={() => setPlaying(r.id)}
                   className="absolute inset-0 flex items-center justify-center bg-black/20 group-hover:bg-black/40 transition-colors"
                 >
@@ -327,47 +275,33 @@ export default function SearchTab() {
           )}
         </div>
 
-        {/* Card body */}
         <div className="p-4 flex flex-col flex-1 gap-3">
           <div>
-            <h4
-              className="font-medium line-clamp-2 text-sm text-foreground/90 leading-snug"
-              title={r.title}
-            >
+            <h4 className="font-medium line-clamp-2 text-sm text-foreground/90 leading-snug" title={r.title}>
               {r.title}
             </h4>
-
             {isArchive && r.metadata?.year && (
               <p className="text-xl font-bold text-[#e85d04] mt-1">{r.metadata.year}</p>
             )}
-
             <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1.5 text-xs text-muted-foreground">
               {r.metadata?.displayUrl ? (
                 <span className="truncate">{r.metadata.displayUrl}</span>
               ) : r.metadata?.author ? (
                 <span className="truncate">by {r.metadata.author}</span>
               ) : null}
-              {sizeMB && (
-                <span className={isLarge ? "text-yellow-400 font-medium" : ""}>{sizeMB}</span>
-              )}
-              {isArchive && r.metadata?.format && (
-                <span className="uppercase font-mono">.{r.metadata.format}</span>
-              )}
+              {sizeMB && <span className={isLarge ? "text-yellow-400 font-medium" : ""}>{sizeMB}</span>}
+              {isArchive && r.metadata?.format && <span className="uppercase font-mono">.{r.metadata.format}</span>}
               {isArchive && r.metadata?.downloads != null && (
                 <span>{Number(r.metadata.downloads).toLocaleString()} downloads</span>
               )}
-              {r.metadata?.license && (
-                <span className="text-slate-400">{r.metadata.license}</span>
-              )}
+              {r.metadata?.license && <span className="text-slate-400">{r.metadata.license}</span>}
             </div>
           </div>
 
-          {/* Action buttons */}
           <div className="mt-auto flex flex-col gap-1.5">
             {r.type === "video" && r.downloadUrl && (
               <Button
                 size="sm"
-                data-testid={`button-preview-${r.id}`}
                 variant="outline"
                 className="w-full text-xs h-8 border-[#2a2a2a]"
                 onClick={() => setPlaying(playing === r.id ? null : r.id)}
@@ -376,35 +310,24 @@ export default function SearchTab() {
                 {playing === r.id ? "Hide Preview" : "Preview"}
               </Button>
             )}
-
             {r.downloadUrl && (
               <Button
                 size="sm"
-                data-testid={`button-download-${r.id}`}
                 className="w-full font-medium bg-[#e85d04] hover:bg-[#c84e03] text-white border-none"
                 onClick={() => {
                   if (isArchive) {
                     window.open(r.url, "_blank");
                   } else {
-                    downloadFile(
-                      r.downloadUrl,
-                      cleanFilename(r.title, r.type === "video" ? "mp4" : "jpg")
-                    );
+                    downloadFile(r.downloadUrl, cleanFilename(r.title, r.type === "video" ? "mp4" : "jpg"));
                   }
                 }}
               >
                 <Download className="w-3 h-3 mr-1.5" />
-                {isArchive
-                  ? "Download"
-                  : r.type === "video"
-                  ? "Download 1080p"
-                  : "Download Full Size"}
+                {isArchive ? "Download" : r.type === "video" ? "Download 1080p" : "Download Full Size"}
               </Button>
             )}
-
             <Button
               size="sm"
-              data-testid={`button-openpage-${r.id}`}
               variant="ghost"
               className="w-full text-xs h-7 text-muted-foreground hover:text-foreground"
               asChild
@@ -420,24 +343,24 @@ export default function SearchTab() {
     );
   };
 
+  const missingPexels = !settings.pexelsKeySet;
+  const missingPixabay = !settings.pixabayKeySet;
+  const missingDataForSeo = !settings.dataForSeoKeySet;
+
   return (
     <div className="space-y-4 animate-in fade-in duration-300">
 
-      {/* Missing API key banners */}
-      {(missingPexels || missingPixabay || missingGoogle) && (
+      {/* Missing key banners */}
+      {(missingPexels || missingPixabay || missingDataForSeo) && (
         <div className="space-y-2">
           {missingPexels && (
             <div className="flex items-center gap-2 bg-yellow-950/40 border border-yellow-700/40 rounded-lg px-4 py-2.5 text-sm text-yellow-300">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>
-                Pexels key missing — add in{" "}
-                <button
-                  className="underline font-medium hover:text-yellow-100"
-                  onClick={() => window.dispatchEvent(new CustomEvent("navigate-to-settings"))}
-                >
-                  Settings
-                </button>{" "}
-                for more results.
+                Pexels key missing —{" "}
+                <button className="underline font-medium hover:text-yellow-100" onClick={() => window.dispatchEvent(new CustomEvent("navigate-to-settings"))}>
+                  add in Settings
+                </button>
               </span>
             </div>
           )}
@@ -445,29 +368,22 @@ export default function SearchTab() {
             <div className="flex items-center gap-2 bg-yellow-950/40 border border-yellow-700/40 rounded-lg px-4 py-2.5 text-sm text-yellow-300">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>
-                Pixabay key missing — add in{" "}
-                <button
-                  className="underline font-medium hover:text-yellow-100"
-                  onClick={() => window.dispatchEvent(new CustomEvent("navigate-to-settings"))}
-                >
-                  Settings
-                </button>{" "}
-                for more results.
+                Pixabay key missing —{" "}
+                <button className="underline font-medium hover:text-yellow-100" onClick={() => window.dispatchEvent(new CustomEvent("navigate-to-settings"))}>
+                  add in Settings
+                </button>
               </span>
             </div>
           )}
-          {missingGoogle && (
+          {missingDataForSeo && (
             <div className="flex items-center gap-2 bg-yellow-950/40 border border-yellow-700/40 rounded-lg px-4 py-2.5 text-sm text-yellow-300">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>
-                Google Custom Search not configured — add API key + Search Engine ID in{" "}
-                <button
-                  className="underline font-medium hover:text-yellow-100"
-                  onClick={() => window.dispatchEvent(new CustomEvent("navigate-to-settings"))}
-                >
-                  Settings
-                </button>
-                .
+                DataForSEO not configured —{" "}
+                <button className="underline font-medium hover:text-yellow-100" onClick={() => window.dispatchEvent(new CustomEvent("navigate-to-settings"))}>
+                  add Login + Password in Settings
+                </button>{" "}
+                for Google Images results
               </span>
             </div>
           )}
@@ -480,7 +396,6 @@ export default function SearchTab() {
           <div className="relative flex-1">
             <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
             <Input
-              data-testid="input-search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") performSearch(); }}
@@ -489,7 +404,6 @@ export default function SearchTab() {
             />
           </div>
           <Button
-            data-testid="button-search"
             onClick={() => performSearch()}
             className="h-12 px-8 text-base font-bold bg-[#e85d04] hover:bg-[#c84e03] text-white"
             disabled={isAnyLoading || !query.trim()}
@@ -503,7 +417,6 @@ export default function SearchTab() {
           {["all", "video", "photo", "1080p+", "2000-2010", "2010-2015"].map((f) => (
             <Button
               key={f}
-              data-testid={`filter-${f}`}
               variant={activeFilter === f ? "default" : "outline"}
               size="sm"
               onClick={() => setActiveFilter(f)}
@@ -513,13 +426,7 @@ export default function SearchTab() {
                   : "border-[#2a2a2a] text-muted-foreground hover:text-foreground"
               }`}
             >
-              {f === "all"
-                ? "All"
-                : f === "video"
-                ? "Video only"
-                : f === "photo"
-                ? "Photo only"
-                : f}
+              {f === "all" ? "All" : f === "video" ? "Video only" : f === "photo" ? "Photo only" : f}
             </Button>
           ))}
         </div>
@@ -531,19 +438,12 @@ export default function SearchTab() {
           {SOURCES.map((name) => {
             const s = sources[name];
             return (
-              <div
-                key={name}
-                className="flex items-center gap-2 bg-[#141414] border border-[#2a2a2a] rounded-lg px-3 py-2 text-xs"
-              >
+              <div key={name} className="flex items-center gap-2 bg-[#141414] border border-[#2a2a2a] rounded-lg px-3 py-2 text-xs">
                 <div className={`w-2 h-2 rounded-full shrink-0 ${SOURCE_DOT[name]}`} />
                 <span className="font-medium text-foreground/80 truncate">{name}</span>
                 {renderStatusIcon(s.status, s.results.length)}
                 <span className="ml-auto text-muted-foreground shrink-0">
-                  {s.status === "loading"
-                    ? "..."
-                    : s.status === "error"
-                    ? "Error"
-                    : `${s.results.length}`}
+                  {s.status === "loading" ? "..." : s.status === "error" ? "Error" : `${s.results.length}`}
                 </span>
               </div>
             );
@@ -554,9 +454,7 @@ export default function SearchTab() {
       {/* Total counter */}
       {hasSearched && !isAnyLoading && totalResults > 0 && (
         <p className="text-center text-sm font-medium text-muted-foreground">
-          Found{" "}
-          <span className="text-foreground font-bold">{totalResults}</span>{" "}
-          results across{" "}
+          Found <span className="text-foreground font-bold">{totalResults}</span> results across{" "}
           <span className="text-foreground font-bold">{activeSourceCount}</span>{" "}
           {activeSourceCount === 1 ? "source" : "sources"}
         </p>
@@ -566,48 +464,36 @@ export default function SearchTab() {
       <div className="space-y-12">
         {SOURCES.map((name) => {
           const s = sources[name];
-
           if (!hasSearched) return null;
 
           const missingKey =
             (name === "Pexels" && missingPexels) ||
             (name === "Pixabay" && missingPixabay) ||
-            (name === "Google" && missingGoogle);
+            (name === "DataForSEO" && missingDataForSeo);
 
           return (
-            <div
-              key={name}
-              className="space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-500"
-            >
-              {/* Section header */}
+            <div key={name} className="space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-500">
               <div className="flex items-center gap-3">
                 <div className={`w-3 h-3 rounded-full shrink-0 ${SOURCE_DOT[name]}`} />
-                <h3 className="text-lg font-bold tracking-tight text-foreground/90">
-                  {SOURCE_LABELS[name]}
-                </h3>
+                <h3 className="text-lg font-bold tracking-tight text-foreground/90">{SOURCE_LABELS[name]}</h3>
                 {s.status === "error" && (
                   <Button
                     size="sm"
                     variant="outline"
                     className="ml-auto border-[#2a2a2a] text-xs h-7"
                     onClick={() => retrySource(name)}
-                    data-testid={`button-retry-${name}`}
                   >
                     <RotateCcw className="w-3 h-3 mr-1" /> Retry
                   </Button>
                 )}
               </div>
 
-              {/* Loading skeletons */}
               {s.status === "loading" && (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {[1, 2, 3].map((i) => (
-                    <Skeleton key={i} className="h-72 w-full bg-[#141414] rounded-xl" />
-                  ))}
+                  {[1, 2, 3].map((i) => <Skeleton key={i} className="h-72 w-full bg-[#141414] rounded-xl" />)}
                 </div>
               )}
 
-              {/* Error state */}
               {s.status === "error" && (
                 <div className="flex items-center gap-2 text-sm text-red-400 bg-red-950/30 border border-red-900/40 rounded-lg px-4 py-3">
                   <XCircle className="w-4 h-4 shrink-0" />
@@ -615,18 +501,16 @@ export default function SearchTab() {
                 </div>
               )}
 
-              {/* No results */}
               {s.status === "done" && s.results.length === 0 && (
                 <div className="text-sm text-muted-foreground bg-[#141414] border border-[#2a2a2a] rounded-lg px-4 py-3">
                   {missingKey
-                    ? `${name} key not set — add it in Settings`
+                    ? `${name} credentials not set — add them in Settings`
                     : name === "Archive.org"
-                    ? 'No Archive.org results. Try shorter keywords — e.g. "Toyota Camry commercial" instead of "Toyota Camry 2005 TV commercial USA video"'
+                    ? 'No Archive.org results. Try shorter keywords — e.g. "Toyota Camry commercial"'
                     : "No results — try simpler keywords"}
                 </div>
               )}
 
-              {/* Result cards */}
               {s.results.length > 0 && (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                   {s.results.map(renderCard)}
@@ -643,15 +527,14 @@ export default function SearchTab() {
           <SearchIcon className="w-16 h-16 opacity-20" />
           <p className="text-lg font-medium">Search for car commercials, reviews, and press photos</p>
           <p className="text-sm max-w-sm">
-            Searches Archive.org, Pexels, Pixabay, Wikimedia, and Google simultaneously.
-            Add API keys in{" "}
+            Searches Archive.org, Pexels, Pixabay, Wikimedia, and Google Images (via DataForSEO) simultaneously.
+            Add credentials in{" "}
             <button
               className="text-[#e85d04] underline hover:text-[#e85d04]/80"
               onClick={() => window.dispatchEvent(new CustomEvent("navigate-to-settings"))}
             >
               Settings
-            </button>{" "}
-            for full results.
+            </button>.
           </p>
         </div>
       )}

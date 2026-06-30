@@ -1,6 +1,6 @@
 export type SearchResult = {
   id: string;
-  source: "Archive.org" | "Pexels" | "Pixabay" | "Wikimedia" | "Google";
+  source: "Archive.org" | "Pexels" | "Pixabay" | "Wikimedia" | "DataForSEO";
   type: "video" | "photo";
   title: string;
   thumbnailUrl: string;
@@ -20,16 +20,14 @@ export type SearchResult = {
   };
 };
 
-const MAX_FILE_SIZE = 800 * 1024 * 1024; // 800MB
-const LARGE_FILE_THRESHOLD = 200 * 1024 * 1024; // 200MB
+const MAX_FILE_SIZE = 800 * 1024 * 1024;
+const LARGE_FILE_THRESHOLD = 200 * 1024 * 1024;
 
-/** Remove noisy words before sending to stock sites */
 export function cleanQueryForStockSites(query: string): string {
   const stopWords = /\b(photo|video|footage|real|original|USA|TV|commercial|advertisement|ad)\b/gi;
   return query.replace(stopWords, "").replace(/\s{2,}/g, " ").trim();
 }
 
-/** Strip trailing "video" or "photo" keyword from a query */
 export function stripMediaTypeWord(query: string): string {
   return query.replace(/\s+(video|photo)\s*$/i, "").trim();
 }
@@ -37,21 +35,14 @@ export function stripMediaTypeWord(query: string): string {
 // ─── Archive.org ───────────────────────────────────────────────────────────
 
 async function fetchArchiveSearch(url: string): Promise<any[]> {
-  console.log("[Archive.org] Fetching:", url);
   const res = await fetch(url);
-  console.log("[Archive.org] Status:", res.status, url);
   const data = await res.json();
-  console.log("[Archive.org] Response docs:", data?.response?.docs?.length ?? 0, url);
   return data?.response?.docs ?? [];
 }
 
 async function fetchArchiveMetadata(identifier: string): Promise<any> {
-  const url = `https://archive.org/metadata/${identifier}`;
-  console.log("[Archive.org] Metadata fetch:", url);
-  const res = await fetch(url);
-  const data = await res.json();
-  console.log("[Archive.org] Metadata for", identifier, "— files:", data?.files?.length ?? 0);
-  return data;
+  const res = await fetch(`https://archive.org/metadata/${identifier}`);
+  return res.json();
 }
 
 export async function searchArchive(query: string, limit: number = 3): Promise<SearchResult[]> {
@@ -74,7 +65,6 @@ export async function searchArchive(query: string, limit: number = 3): Promise<S
       fetchArchiveSearch(urlB).catch(() => []),
       fetchArchiveSearch(urlBase).catch(() => []),
     ]);
-
     const seen = new Set<string>();
     for (const doc of [...docsA, ...docsB, ...docsBase]) {
       if (!seen.has(doc.identifier)) {
@@ -88,10 +78,8 @@ export async function searchArchive(query: string, limit: number = 3): Promise<S
   }
 
   if (allDocs.length === 0) return [];
-
   allDocs.sort((a, b) => (b.downloads || 0) - (a.downloads || 0));
   const candidates = allDocs.slice(0, 8);
-
   const results: SearchResult[] = [];
 
   for (const doc of candidates) {
@@ -102,13 +90,7 @@ export async function searchArchive(query: string, limit: number = 3): Promise<S
 
       const videoFiles = meta.files.filter((f: any) => {
         const name: string = f.name || "";
-        return (
-          name.endsWith(".mp4") ||
-          name.endsWith(".avi") ||
-          name.endsWith(".mov") ||
-          name.endsWith(".mpg") ||
-          name.endsWith(".mpeg")
-        );
+        return name.endsWith(".mp4") || name.endsWith(".avi") || name.endsWith(".mov") || name.endsWith(".mpg") || name.endsWith(".mpeg");
       });
 
       const underLimit = videoFiles.filter((f: any) => parseInt(f.size || "0") < MAX_FILE_SIZE);
@@ -172,30 +154,18 @@ export async function searchPexels(
   if (type === "all" || type === "video") {
     const urlWith = `/api/proxy/pexels?q=${encodeURIComponent(cleaned)}&type=videos&per_page=15&min_width=1920&min_height=1080`;
     const urlWithout = `/api/proxy/pexels?q=${encodeURIComponent(cleaned)}&type=videos&per_page=15`;
-    console.log("[Pexels Video] Requesting:", urlWith);
-
     try {
       let vData: any = null;
       const r1 = await fetch(urlWith);
-      console.log("[Pexels Video] Status (with filter):", r1.status);
-
       if (r1.status === 400) {
         const err = await r1.json();
-        console.warn("[Pexels Video] Key error:", err);
         throw new Error(err.error || "Pexels key not configured");
       }
-
       vData = await r1.json();
-      console.log("[Pexels Video] Response:", vData);
-
       if (!vData?.videos?.length) {
-        console.log("[Pexels Video] No results with filter, retrying without:", urlWithout);
         const r2 = await fetch(urlWithout);
-        console.log("[Pexels Video] Status (no filter):", r2.status);
         vData = await r2.json();
-        console.log("[Pexels Video] Fallback response:", vData);
       }
-
       if (vData?.videos) {
         for (const v of vData.videos) {
           if (results.filter((r) => r.type === "video").length >= limit) break;
@@ -224,20 +194,13 @@ export async function searchPexels(
 
   if (type === "all" || type === "photo") {
     const urlP = `/api/proxy/pexels?q=${encodeURIComponent(cleaned)}&type=photos&per_page=15`;
-    console.log("[Pexels Photo] Requesting:", urlP);
     try {
       const pRes = await fetch(urlP);
-      console.log("[Pexels Photo] Status:", pRes.status);
-
       if (pRes.status === 400) {
         const err = await pRes.json();
-        console.warn("[Pexels Photo] Key error:", err);
         throw new Error(err.error || "Pexels key not configured");
       }
-
       const pData = await pRes.json();
-      console.log("[Pexels Photo] Response:", pData);
-
       if (pData?.photos) {
         for (const p of pData.photos) {
           if (results.filter((r) => r.type === "photo").length >= limit) break;
@@ -277,30 +240,18 @@ export async function searchPixabay(
   if (type === "all" || type === "video") {
     const urlWith = `/api/proxy/pixabay?q=${encodeURIComponent(cleaned)}&type=videos&per_page=15&min_width=1920`;
     const urlWithout = `/api/proxy/pixabay?q=${encodeURIComponent(cleaned)}&type=videos&per_page=15`;
-    console.log("[Pixabay Video] Requesting:", urlWith);
-
     try {
       let vData: any = null;
       const r1 = await fetch(urlWith);
-      console.log("[Pixabay Video] Status (with filter):", r1.status);
-
       if (r1.status === 400) {
         const err = await r1.json();
-        console.warn("[Pixabay Video] Key error:", err);
         throw new Error(err.error || "Pixabay key not configured");
       }
-
       vData = await r1.json();
-      console.log("[Pixabay Video] Response:", vData);
-
       if (!vData?.hits?.length) {
-        console.log("[Pixabay Video] No results with filter, retrying without:", urlWithout);
         const r2 = await fetch(urlWithout);
-        console.log("[Pixabay Video] Status (no filter):", r2.status);
         vData = await r2.json();
-        console.log("[Pixabay Video] Fallback response:", vData);
       }
-
       if (vData?.hits) {
         for (const v of vData.hits) {
           if (results.filter((r) => r.type === "video").length >= limit) break;
@@ -329,29 +280,18 @@ export async function searchPixabay(
   if (type === "all" || type === "photo") {
     const urlWith = `/api/proxy/pixabay?q=${encodeURIComponent(cleaned)}&type=photos&per_page=15&min_width=2000`;
     const urlWithout = `/api/proxy/pixabay?q=${encodeURIComponent(cleaned)}&type=photos&per_page=15`;
-    console.log("[Pixabay Photo] Requesting:", urlWith);
-
     try {
       let pData: any = null;
       const r1 = await fetch(urlWith);
-      console.log("[Pixabay Photo] Status (with filter):", r1.status);
-
       if (r1.status === 400) {
         const err = await r1.json();
-        console.warn("[Pixabay Photo] Key error:", err);
         if (type === "photo") throw new Error(err.error || "Pixabay key not configured");
       } else {
         pData = await r1.json();
-        console.log("[Pixabay Photo] Response:", pData);
-
         if (!pData?.hits?.length) {
-          console.log("[Pixabay Photo] No results with filter, retrying without:", urlWithout);
           const r2 = await fetch(urlWithout);
-          console.log("[Pixabay Photo] Status (no filter):", r2.status);
           pData = await r2.json();
-          console.log("[Pixabay Photo] Fallback response:", pData);
         }
-
         if (pData?.hits) {
           for (const p of pData.hits) {
             if (results.filter((r) => r.type === "photo").length >= limit) break;
@@ -384,51 +324,29 @@ export async function searchPixabay(
 export async function searchWikimedia(query: string, limit: number = 3): Promise<SearchResult[]> {
   const cleaned = stripMediaTypeWord(cleanQueryForStockSites(query));
   const searchUrl = `https://commons.wikimedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleaned)}&srnamespace=6&srlimit=15&format=json&origin=*`;
-  console.log("[Wikimedia] Search URL:", searchUrl);
 
   try {
     const res = await fetch(searchUrl);
-    console.log("[Wikimedia] Status:", res.status);
     const data = await res.json();
-    console.log("[Wikimedia] Search response:", data);
-
     if (!data?.query?.search?.length) return [];
 
     const results: SearchResult[] = [];
 
     for (const item of data.query.search) {
       if (results.length >= limit) break;
-
       const infoUrl = `https://commons.wikimedia.org/w/api.php?action=query&titles=${encodeURIComponent(item.title)}&prop=imageinfo&iiprop=url|size|mime|extmetadata&format=json&origin=*`;
-      console.log("[Wikimedia] Info URL:", infoUrl);
-
       try {
         const infoRes = await fetch(infoUrl);
-        console.log("[Wikimedia] Info status:", infoRes.status, item.title);
         const infoData = await infoRes.json();
-        console.log("[Wikimedia] Info data for", item.title, ":", infoData);
-
         const pages = infoData?.query?.pages;
         if (!pages) continue;
-
         const pageId = Object.keys(pages)[0];
         const info = pages[pageId]?.imageinfo?.[0];
         if (!info) continue;
+        if (!(info.width >= 1920 || info.size >= 1_500_000)) continue;
 
-        const passesSize = info.width >= 1920 || info.size >= 1_500_000;
-        if (!passesSize) {
-          console.log("[Wikimedia] Skipping (too small):", item.title, info.width, info.size);
-          continue;
-        }
-
-        const license =
-          info.extmetadata?.LicenseShortName?.value ||
-          info.extmetadata?.License?.value ||
-          "Unknown license";
-        const authorRaw =
-          info.extmetadata?.Artist?.value ||
-          info.extmetadata?.Credit?.value ||
-          "Unknown";
+        const license = info.extmetadata?.LicenseShortName?.value || info.extmetadata?.License?.value || "Unknown license";
+        const authorRaw = info.extmetadata?.Artist?.value || info.extmetadata?.Credit?.value || "Unknown";
         const author = authorRaw.replace(/<[^>]*>?/gm, "").trim();
 
         results.push({
@@ -454,59 +372,62 @@ export async function searchWikimedia(query: string, limit: number = 3): Promise
   }
 }
 
-// ─── Google Custom Search (via server proxy) ────────────────────────────────
+// ─── DataForSEO Google Images (via server proxy) ───────────────────────────
 
-export async function searchGoogleImages(
+export async function searchDataForSeoImages(
   query: string,
-  limit: number = 10
+  count: number = 20
 ): Promise<SearchResult[]> {
-  const count = Math.min(10, Math.max(1, limit));
-  const url = `/api/proxy/google-images?q=${encodeURIComponent(query)}&count=${count}`;
-  console.log("[Google] Requesting:", url);
+  console.log("[DataForSEO] Requesting:", query, "count:", count);
 
-  const res = await fetch(url);
-  console.log("[Google] Status:", res.status);
+  const res = await fetch("/api/proxy/dataforseo-images", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query, count }),
+  });
+
+  console.log("[DataForSEO] Status:", res.status);
 
   if (res.status === 400) {
     const err = await res.json();
-    console.warn("[Google] Key error:", err);
-    throw new Error(err.error || "Google keys not configured");
+    console.warn("[DataForSEO] Key error:", err);
+    throw new Error(err.error || "DataForSEO credentials not configured");
   }
 
   const data = await res.json();
-  console.log("[Google] Response items:", data?.items?.length ?? 0);
+  console.log("[DataForSEO] Response status_code:", data?.status_code, "tasks:", data?.tasks?.length);
 
   if (data?.error) {
     throw new Error(data.error);
   }
 
-  if (!data?.items?.length) return [];
+  const items: any[] = data?.tasks?.[0]?.result?.[0]?.items ?? [];
+  console.log("[DataForSEO] Items count:", items.length);
 
   const results: SearchResult[] = [];
 
-  for (const item of data.items) {
-    const imageData = item.image || {};
-    const width: number = imageData.width || 0;
-    const height: number = imageData.height || 0;
+  for (const item of items) {
+    if (item.type !== "images_element") continue;
 
-    // Use the best available thumbnail — pagemap cse_thumbnail or Google's own
-    const thumb =
-      item.pagemap?.cse_thumbnail?.[0]?.src ||
-      item.pagemap?.cse_image?.[0]?.src ||
-      item.link;
+    // source_url = direct image file URL; image_url = Google-cached thumbnail
+    const downloadUrl = item.source_url || item.image_url || "";
+    const thumbnailUrl = item.image_url || item.source_url || "";
+    if (!downloadUrl) continue;
+
+    const width: number = item.width || 0;
+    const height: number = item.height || 0;
 
     results.push({
-      id: `goog_${encodeURIComponent(item.link).slice(0, 40)}_${results.length}`,
-      source: "Google",
+      id: `dfs_${results.length}_${encodeURIComponent(downloadUrl).slice(0, 30)}`,
+      source: "DataForSEO",
       type: "photo",
-      title: item.title || "Google Image",
-      thumbnailUrl: thumb,
-      url: item.image?.contextLink || item.link,
-      downloadUrl: item.link,
+      title: item.title || item.alt || "Google Image",
+      thumbnailUrl,
+      url: item.url || downloadUrl,
+      downloadUrl,
       qualityBadge: width && height ? `${width}×${height}` : "Web",
       metadata: {
-        displayUrl: item.displayLink,
-        author: item.displayLink,
+        displayUrl: item.breadcrumb || item.url?.match(/^https?:\/\/([^/]+)/)?.[1] || "",
       },
     });
   }

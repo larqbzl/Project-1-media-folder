@@ -20,20 +20,20 @@ export default function SettingsPage() {
 
   const [pexelsInput, setPexelsInput] = useState("");
   const [pixabayInput, setPixabayInput] = useState("");
-  const [googleApiKeyInput, setGoogleApiKeyInput] = useState("");
-  const [googleCxInput, setGoogleCxInput] = useState("");
+  const [dfsLoginInput, setDfsLoginInput] = useState("");
+  const [dfsPasswordInput, setDfsPasswordInput] = useState("");
 
   const [showPexels, setShowPexels] = useState(false);
   const [showPixabay, setShowPixabay] = useState(false);
-  const [showGoogleApiKey, setShowGoogleApiKey] = useState(false);
+  const [showDfsPassword, setShowDfsPassword] = useState(false);
 
   const [savingPexels, setSavingPexels] = useState(false);
   const [savingPixabay, setSavingPixabay] = useState(false);
-  const [savingGoogle, setSavingGoogle] = useState(false);
+  const [savingDfs, setSavingDfs] = useState(false);
 
   const [testingPexels, setTestingPexels] = useState(false);
   const [testingPixabay, setTestingPixabay] = useState(false);
-  const [testingGoogle, setTestingGoogle] = useState(false);
+  const [testingDfs, setTestingDfs] = useState(false);
 
   const savePexels = async () => {
     if (!pexelsInput.trim()) return;
@@ -48,7 +48,7 @@ export default function SettingsPage() {
       if (r.ok) {
         updateSettings({ pexelsKeySet: data.pexelsSet });
         setPexelsInput("");
-        toast({ title: "Pexels key saved", description: "Server-side key updated." });
+        toast({ title: "Pexels key saved" });
       } else {
         toast({ title: "Failed to save Pexels key", variant: "destructive" });
       }
@@ -72,7 +72,7 @@ export default function SettingsPage() {
       if (r.ok) {
         updateSettings({ pixabayKeySet: data.pixabaySet });
         setPixabayInput("");
-        toast({ title: "Pixabay key saved", description: "Server-side key updated." });
+        toast({ title: "Pixabay key saved" });
       } else {
         toast({ title: "Failed to save Pixabay key", variant: "destructive" });
       }
@@ -83,49 +83,45 @@ export default function SettingsPage() {
     }
   };
 
-  const saveGoogle = async () => {
-    if (!googleApiKeyInput.trim() || !googleCxInput.trim()) {
-      toast({
-        title: "Both fields required",
-        description: "Please enter both the API Key and Search Engine ID.",
-        variant: "destructive",
-      });
+  const saveDataForSeo = async () => {
+    if (!dfsLoginInput.trim() || !dfsPasswordInput.trim()) {
+      toast({ title: "Both Login and Password are required", variant: "destructive" });
       return;
     }
-    setSavingGoogle(true);
+    setSavingDfs(true);
     try {
       const r = await fetch("/api/keys", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          googleApiKey: googleApiKeyInput.trim(),
-          googleCx: googleCxInput.trim(),
+          dataForSeoLogin: dfsLoginInput.trim(),
+          dataForSeoPassword: dfsPasswordInput.trim(),
         }),
       });
       const data = await r.json();
       if (r.ok) {
-        updateSettings({ googleKeySet: data.googleSet });
-        setGoogleApiKeyInput("");
-        setGoogleCxInput("");
-        toast({ title: "Google keys saved", description: "Server-side keys updated." });
+        updateSettings({ dataForSeoKeySet: data.dataForSeoSet });
+        setDfsLoginInput("");
+        setDfsPasswordInput("");
+        toast({ title: "DataForSEO credentials saved" });
       } else {
-        toast({ title: "Failed to save Google keys", variant: "destructive" });
+        toast({ title: "Failed to save DataForSEO credentials", variant: "destructive" });
       }
     } catch {
       toast({ title: "Server unreachable", variant: "destructive" });
     } finally {
-      setSavingGoogle(false);
+      setSavingDfs(false);
     }
   };
 
-  const clearKey = async (which: "pexels" | "pixabay" | "google") => {
+  const clearKey = async (which: "pexels" | "pixabay" | "dataforseo") => {
     try {
       const r = await fetch(`/api/keys?which=${which}`, { method: "DELETE" });
       if (r.ok) {
         if (which === "pexels") updateSettings({ pexelsKeySet: false });
         else if (which === "pixabay") updateSettings({ pixabayKeySet: false });
-        else updateSettings({ googleKeySet: false });
-        const labels: Record<string, string> = { pexels: "Pexels", pixabay: "Pixabay", google: "Google" };
+        else updateSettings({ dataForSeoKeySet: false });
+        const labels: Record<string, string> = { pexels: "Pexels", pixabay: "Pixabay", dataforseo: "DataForSEO" };
         toast({ title: `${labels[which]} key cleared` });
       }
     } catch {
@@ -139,7 +135,7 @@ export default function SettingsPage() {
       const r = await fetch("/api/proxy/pexels/test");
       const data = await r.json();
       if (data.valid) {
-        toast({ title: "✅ Pexels key valid", description: "API call succeeded." });
+        toast({ title: "✅ Pexels key valid" });
       } else {
         toast({ title: "❌ Pexels key invalid", description: data.reason || `Status ${data.status}`, variant: "destructive" });
       }
@@ -156,7 +152,7 @@ export default function SettingsPage() {
       const r = await fetch("/api/proxy/pixabay/test");
       const data = await r.json();
       if (data.valid) {
-        toast({ title: "✅ Pixabay key valid", description: "API call succeeded." });
+        toast({ title: "✅ Pixabay key valid" });
       } else {
         toast({ title: "❌ Pixabay key invalid", description: data.reason || `Status ${data.status}`, variant: "destructive" });
       }
@@ -167,27 +163,20 @@ export default function SettingsPage() {
     }
   };
 
-  const testGoogle = async () => {
-    setTestingGoogle(true);
+  const testDataForSeo = async () => {
+    setTestingDfs(true);
     try {
-      const r = await fetch("/api/proxy/google-images/test");
+      const r = await fetch("/api/proxy/dataforseo-images/test");
       const data = await r.json();
       if (data.valid) {
-        toast({
-          title: "✅ Google key valid",
-          description: `Search Engine returned results. Total: ${data.totalResults ?? "unknown"}`,
-        });
+        toast({ title: "✅ DataForSEO credentials valid", description: `Got ${data.items} images in test query` });
       } else {
-        toast({
-          title: "❌ Google key invalid",
-          description: data.reason || `Status ${data.status}`,
-          variant: "destructive",
-        });
+        toast({ title: "❌ DataForSEO test failed", description: data.reason || `Status ${data.status}`, variant: "destructive" });
       }
     } catch {
       toast({ title: "❌ Test failed — server unreachable", variant: "destructive" });
     } finally {
-      setTestingGoogle(false);
+      setTestingDfs(false);
     }
   };
 
@@ -219,6 +208,7 @@ export default function SettingsPage() {
         </div>
 
         <div className="space-y-6">
+
           {/* Pexels */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
@@ -233,7 +223,6 @@ export default function SettingsPage() {
             <div className="flex gap-2">
               <div className="relative flex-1">
                 <Input
-                  data-testid="input-pexels-key"
                   type={showPexels ? "text" : "password"}
                   value={pexelsInput}
                   onChange={(e) => setPexelsInput(e.target.value)}
@@ -245,11 +234,11 @@ export default function SettingsPage() {
                   {showPexels ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
-              <Button data-testid="button-save-pexels" onClick={savePexels} disabled={savingPexels || !pexelsInput.trim()} className="bg-[#e85d04] hover:bg-[#c84e03] text-white border-none">
+              <Button onClick={savePexels} disabled={savingPexels || !pexelsInput.trim()} className="bg-[#e85d04] hover:bg-[#c84e03] text-white border-none">
                 {savingPexels ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save"}
               </Button>
               {settings.pexelsKeySet && (
-                <Button data-testid="button-test-pexels" variant="outline" onClick={testPexels} disabled={testingPexels} className="border-[#2a2a2a]">
+                <Button variant="outline" onClick={testPexels} disabled={testingPexels} className="border-[#2a2a2a]">
                   {testingPexels ? <Loader2 className="w-4 h-4 animate-spin" /> : "Test"}
                 </Button>
               )}
@@ -275,7 +264,6 @@ export default function SettingsPage() {
             <div className="flex gap-2">
               <div className="relative flex-1">
                 <Input
-                  data-testid="input-pixabay-key"
                   type={showPixabay ? "text" : "password"}
                   value={pixabayInput}
                   onChange={(e) => setPixabayInput(e.target.value)}
@@ -287,11 +275,11 @@ export default function SettingsPage() {
                   {showPixabay ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
-              <Button data-testid="button-save-pixabay" onClick={savePixabay} disabled={savingPixabay || !pixabayInput.trim()} className="bg-[#e85d04] hover:bg-[#c84e03] text-white border-none">
+              <Button onClick={savePixabay} disabled={savingPixabay || !pixabayInput.trim()} className="bg-[#e85d04] hover:bg-[#c84e03] text-white border-none">
                 {savingPixabay ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save"}
               </Button>
               {settings.pixabayKeySet && (
-                <Button data-testid="button-test-pixabay" variant="outline" onClick={testPixabay} disabled={testingPixabay} className="border-[#2a2a2a]">
+                <Button variant="outline" onClick={testPixabay} disabled={testingPixabay} className="border-[#2a2a2a]">
                   {testingPixabay ? <Loader2 className="w-4 h-4 animate-spin" /> : "Test"}
                 </Button>
               )}
@@ -303,93 +291,73 @@ export default function SettingsPage() {
             </div>
           </div>
 
-          {/* Google Custom Search */}
+          {/* DataForSEO */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <label className="font-medium text-sm">Google Custom Search</label>
-                <KeyStatusBadge set={settings.googleKeySet} />
+                <label className="font-medium text-sm">DataForSEO Google Images</label>
+                <KeyStatusBadge set={settings.dataForSeoKeySet} />
               </div>
-            </div>
-
-            {/* Hint */}
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              Requires two values:{" "}
-              <a
-                href="https://console.cloud.google.com/apis/library/customsearch.googleapis.com"
-                target="_blank"
-                rel="noreferrer"
-                className="text-[#e85d04] hover:underline"
-              >
-                API Key (Google Cloud Console → Custom Search API)
-              </a>{" "}
-              and{" "}
-              <a
-                href="https://cse.google.com/cse/all"
-                target="_blank"
-                rel="noreferrer"
-                className="text-[#e85d04] hover:underline"
-              >
-                Search Engine ID (cse.google.com — enable "Search the entire web")
+              <a href="https://app.dataforseo.com/register" target="_blank" rel="noreferrer" className="text-[#e85d04] text-xs hover:underline">
+                Get account →
               </a>
-              . Free quota: 100 queries/day.
+            </div>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Uses{" "}
+              <a href="https://docs.dataforseo.com/v3/serp/google/images/live/advanced/" target="_blank" rel="noreferrer" className="text-[#e85d04] hover:underline">
+                DataForSEO SERP API (Live · Advanced)
+              </a>
+              . Login and Password are from your DataForSEO account (Basic Auth). Pay-per-use pricing.
             </p>
-
             <div className="space-y-2">
-              {/* API Key field */}
-              <div className="relative">
-                <Input
-                  data-testid="input-google-api-key"
-                  type={showGoogleApiKey ? "text" : "password"}
-                  value={googleApiKeyInput}
-                  onChange={(e) => setGoogleApiKeyInput(e.target.value)}
-                  placeholder={settings.googleKeySet ? "Enter new API Key to replace…" : "Google API Key (AIza...)"}
-                  className="pr-10 bg-[#1e1e1e] border-[#2a2a2a]"
-                />
-                <button type="button" onClick={() => setShowGoogleApiKey((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
-                  {showGoogleApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-
-              {/* CX / Search Engine ID field */}
               <Input
-                data-testid="input-google-cx"
                 type="text"
-                value={googleCxInput}
-                onChange={(e) => setGoogleCxInput(e.target.value)}
-                placeholder={settings.googleKeySet ? "Enter new Search Engine ID to replace…" : "Search Engine ID (cx, e.g. 123456789:abcdefg)"}
+                value={dfsLoginInput}
+                onChange={(e) => setDfsLoginInput(e.target.value)}
+                placeholder={settings.dataForSeoKeySet ? "Enter new Login to replace…" : "DataForSEO Login (email)"}
                 className="bg-[#1e1e1e] border-[#2a2a2a]"
               />
+              <div className="relative">
+                <Input
+                  type={showDfsPassword ? "text" : "password"}
+                  value={dfsPasswordInput}
+                  onChange={(e) => setDfsPasswordInput(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") saveDataForSeo(); }}
+                  placeholder={settings.dataForSeoKeySet ? "Enter new Password to replace…" : "DataForSEO Password"}
+                  className="pr-10 bg-[#1e1e1e] border-[#2a2a2a]"
+                />
+                <button type="button" onClick={() => setShowDfsPassword((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+                  {showDfsPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
-
             <div className="flex gap-2">
               <Button
-                data-testid="button-save-google"
-                onClick={saveGoogle}
-                disabled={savingGoogle || !googleApiKeyInput.trim() || !googleCxInput.trim()}
+                onClick={saveDataForSeo}
+                disabled={savingDfs || !dfsLoginInput.trim() || !dfsPasswordInput.trim()}
                 className="bg-[#e85d04] hover:bg-[#c84e03] text-white border-none"
               >
-                {savingGoogle ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save"}
+                {savingDfs ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save"}
               </Button>
-              {settings.googleKeySet && (
-                <Button data-testid="button-test-google" variant="outline" onClick={testGoogle} disabled={testingGoogle} className="border-[#2a2a2a]">
-                  {testingGoogle ? <Loader2 className="w-4 h-4 animate-spin" /> : "Test"}
+              {settings.dataForSeoKeySet && (
+                <Button variant="outline" onClick={testDataForSeo} disabled={testingDfs} className="border-[#2a2a2a]">
+                  {testingDfs ? <Loader2 className="w-4 h-4 animate-spin" /> : "Test"}
                 </Button>
               )}
-              {settings.googleKeySet && (
-                <Button variant="ghost" size="icon" onClick={() => clearKey("google")} className="text-muted-foreground hover:text-red-400" title="Clear keys">
+              {settings.dataForSeoKeySet && (
+                <Button variant="ghost" size="icon" onClick={() => clearKey("dataforseo")} className="text-muted-foreground hover:text-red-400" title="Clear credentials">
                   <Trash2 className="w-4 h-4" />
                 </Button>
               )}
             </div>
           </div>
+
         </div>
       </Card>
 
       {/* Search Preferences */}
       <Card className="p-6 border-[#2a2a2a] bg-[#141414]">
         <h3 className="text-lg font-semibold mb-5 text-[#e85d04]">Search Preferences</h3>
-
         <div className="space-y-6">
           <div>
             <label className="font-medium text-sm block mb-2">Default Quality Filter</label>
