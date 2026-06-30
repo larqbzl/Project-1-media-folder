@@ -317,6 +317,10 @@ export default function SearchTab() {
                 onClick={() => {
                   if (isArchive) {
                     window.open(r.url, "_blank");
+                  } else if (r.source === "SerpApi") {
+                    const fn = cleanFilename(r.title, "jpg");
+                    const proxyUrl = `/api/proxy/download?url=${encodeURIComponent(r.downloadUrl)}&filename=${encodeURIComponent(fn)}`;
+                    downloadFile(proxyUrl, fn);
                   } else {
                     downloadFile(r.downloadUrl, cleanFilename(r.title, r.type === "video" ? "mp4" : "jpg"));
                   }

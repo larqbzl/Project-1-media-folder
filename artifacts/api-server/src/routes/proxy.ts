@@ -259,6 +259,72 @@ router.get("/proxy/serpapi-images", async (req, res): Promise<void> => {
   res.json({ images_results: allImages.slice(0, numResults) });
 });
 
+// ── GET /proxy/download ───────────────────────────────────────────────────
+// Server-side image proxy: fetches the remote URL and streams it back to the
+// browser with Content-Disposition: attachment so the browser saves the file
+// instead of navigating to it.  Required for cross-origin SerpApi images.
+router.get("/proxy/download", async (req, res): Promise<void> => {
+  const { url, filename = "image.jpg" } = req.query as { url?: string; filename?: string };
+
+  if (!url) {
+    res.status(400).json({ error: "url parameter required" });
+    return;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+    if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("invalid protocol");
+  } catch {
+    res.status(400).json({ error: "Invalid URL" });
+    return;
+  }
+
+  const safeFilename = (filename as string).replace(/[^a-z0-9._\-()[\] ]/gi, "_").slice(0, 200);
+
+  req.log.info({ url, safeFilename }, "Proxy download request");
+
+  try {
+    const upstream = await fetch(parsed.toString(), {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        Accept: "image/*,*/*;q=0.8",
+        Referer: parsed.origin + "/",
+      },
+      redirect: "follow",
+    });
+
+    if (!upstream.ok) {
+      res.status(upstream.status).json({ error: `Upstream returned ${upstream.status}` });
+      return;
+    }
+
+    const ct = upstream.headers.get("content-type") || "application/octet-stream";
+    const cl = upstream.headers.get("content-length");
+
+    res.setHeader("Content-Type", ct);
+    res.setHeader("Content-Disposition", `attachment; filename="${safeFilename}"`);
+    res.setHeader("Cache-Control", "no-store");
+    if (cl) res.setHeader("Content-Length", cl);
+
+    if (upstream.body) {
+      const reader = upstream.body.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        res.write(Buffer.from(value));
+      }
+      res.end();
+    } else {
+      const buf = await upstream.arrayBuffer();
+      res.end(Buffer.from(buf));
+    }
+  } catch (err: any) {
+    req.log.error({ err, url }, "Download proxy error");
+    if (!res.headersSent) res.status(502).json({ error: "Failed to fetch image" });
+  }
+});
+
 // ── GET /proxy/pexels/test ─────────────────────────────────────────────────
 router.get("/proxy/pexels/test", async (req, res): Promise<void> => {
   const store = loadKeys();
