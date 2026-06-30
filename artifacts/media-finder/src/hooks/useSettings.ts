@@ -7,6 +7,7 @@ export type Settings = {
   // Key presence flags — actual values live on server, never in browser
   pexelsKeySet: boolean;
   pixabayKeySet: boolean;
+  googleKeySet: boolean;
 };
 
 const defaultSettings: Settings = {
@@ -15,6 +16,7 @@ const defaultSettings: Settings = {
   autoModeDefault: true,
   pexelsKeySet: false,
   pixabayKeySet: false,
+  googleKeySet: false,
 };
 
 const STORAGE_KEY = "media_finder_settings_v2";
@@ -37,6 +39,7 @@ export function useSettings() {
           ...prev,
           pexelsKeySet: Boolean(data.pexelsSet),
           pixabayKeySet: Boolean(data.pixabaySet),
+          googleKeySet: Boolean(data.googleSet),
         }));
       })
       .catch(() => {
@@ -46,7 +49,7 @@ export function useSettings() {
 
   // Persist non-key settings to localStorage
   useEffect(() => {
-    const { pexelsKeySet: _p, pixabayKeySet: _px, ...toSave } = settings;
+    const { pexelsKeySet: _p, pixabayKeySet: _px, googleKeySet: _g, ...toSave } = settings;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
   }, [settings]);
 
@@ -62,6 +65,7 @@ export function useSettings() {
         ...prev,
         pexelsKeySet: Boolean(data.pexelsSet),
         pixabayKeySet: Boolean(data.pixabaySet),
+        googleKeySet: Boolean(data.googleSet),
       }));
     } catch {}
   };

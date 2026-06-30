@@ -13,7 +13,12 @@ const workspaceRoot = process.cwd().endsWith(path.join("artifacts", "api-server"
 const dataDir = path.resolve(workspaceRoot, "artifacts/api-server/data");
 const keysFile = path.resolve(dataDir, "api-keys.json");
 
-type KeyStore = { pexelsKey?: string; pixabayKey?: string };
+type KeyStore = {
+  pexelsKey?: string;
+  pixabayKey?: string;
+  googleApiKey?: string;
+  googleCx?: string;
+};
 
 function loadKeys(): KeyStore {
   try {
@@ -26,6 +31,8 @@ function loadKeys(): KeyStore {
   return {
     pexelsKey: process.env["PEXELS_KEY"] ?? "",
     pixabayKey: process.env["PIXABAY_KEY"] ?? "",
+    googleApiKey: process.env["GOOGLE_API_KEY"] ?? "",
+    googleCx: process.env["GOOGLE_CX"] ?? "",
   };
 }
 
@@ -39,27 +46,21 @@ function saveKeys(store: KeyStore): void {
 }
 
 /**
- * Safe fetch wrapper for Pixabay — reads the response as text first,
- * then tries JSON parsing. Pixabay returns plain-text "[ERROR 400]"
- * for bad requests instead of JSON, which causes .json() to throw.
+ * Safe fetch wrapper — reads the response as text first, then tries JSON.
+ * Pixabay and Google may return plain-text errors that crash .json().
  */
-async function fetchPixabay(url: string): Promise<{ ok: boolean; status: number; data: any }> {
-  const res = await fetch(url, {
-    headers: {
-      // Pixabay free API requires a browser-like Referer for server-side calls
-      Referer: "https://pixabay.com/",
-      "User-Agent": "Mozilla/5.0 (compatible; MediaFinderProxy/1.0)",
-    },
-  });
-
+async function safeFetch(
+  url: string,
+  options?: RequestInit
+): Promise<{ ok: boolean; status: number; data: any }> {
+  const res = await fetch(url, options);
   const text = await res.text();
-  logger.debug({ status: res.status, body: text.slice(0, 200) }, "Pixabay raw response");
+  logger.debug({ status: res.status, url, body: text.slice(0, 200) }, "upstream response");
 
   let data: any;
   try {
     data = JSON.parse(text);
   } catch {
-    // Pixabay returns plain-text errors like "[ERROR 400]"
     data = { error: text.trim() };
   }
 
@@ -72,24 +73,25 @@ router.get("/keys", async (_req, res): Promise<void> => {
   res.json({
     pexelsSet: Boolean(store.pexelsKey),
     pixabaySet: Boolean(store.pixabayKey),
+    googleSet: Boolean(store.googleApiKey) && Boolean(store.googleCx),
   });
 });
 
 // ── POST /keys ─────────────────────────────────────────────────────────────
 router.post("/keys", async (req, res): Promise<void> => {
-  const { pexelsKey, pixabayKey } = req.body as {
+  const { pexelsKey, pixabayKey, googleApiKey, googleCx } = req.body as {
     pexelsKey?: string;
     pixabayKey?: string;
+    googleApiKey?: string;
+    googleCx?: string;
   };
 
   const current = loadKeys();
 
-  if (typeof pexelsKey === "string" && pexelsKey.trim()) {
-    current.pexelsKey = pexelsKey.trim();
-  }
-  if (typeof pixabayKey === "string" && pixabayKey.trim()) {
-    current.pixabayKey = pixabayKey.trim();
-  }
+  if (typeof pexelsKey === "string" && pexelsKey.trim()) current.pexelsKey = pexelsKey.trim();
+  if (typeof pixabayKey === "string" && pixabayKey.trim()) current.pixabayKey = pixabayKey.trim();
+  if (typeof googleApiKey === "string" && googleApiKey.trim()) current.googleApiKey = googleApiKey.trim();
+  if (typeof googleCx === "string" && googleCx.trim()) current.googleCx = googleCx.trim();
 
   saveKeys(current);
   req.log.info("API keys updated");
@@ -97,6 +99,7 @@ router.post("/keys", async (req, res): Promise<void> => {
   res.json({
     pexelsSet: Boolean(current.pexelsKey),
     pixabaySet: Boolean(current.pixabayKey),
+    googleSet: Boolean(current.googleApiKey) && Boolean(current.googleCx),
   });
 });
 
@@ -107,11 +110,16 @@ router.delete("/keys", async (req, res): Promise<void> => {
 
   if (which === "pexels") current.pexelsKey = "";
   if (which === "pixabay") current.pixabayKey = "";
+  if (which === "google") {
+    current.googleApiKey = "";
+    current.googleCx = "";
+  }
 
   saveKeys(current);
   res.json({
     pexelsSet: Boolean(current.pexelsKey),
     pixabaySet: Boolean(current.pixabayKey),
+    googleSet: Boolean(current.googleApiKey) && Boolean(current.googleCx),
   });
 });
 
@@ -141,19 +149,11 @@ router.get("/proxy/pexels", async (req, res): Promise<void> => {
 
   req.log.info({ type, q }, "Proxying Pexels request");
 
-  const upstreamRes = await fetch(upstream, { headers: { Authorization: apiKey } });
-  const text = await upstreamRes.text();
+  const { ok, status, data } = await safeFetch(upstream, { headers: { Authorization: apiKey } });
 
-  let data: any;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    data = { error: text.trim() };
-  }
-
-  if (!upstreamRes.ok) {
-    req.log.warn({ status: upstreamRes.status, body: text.slice(0, 200) }, "Pexels upstream error");
-    res.status(upstreamRes.status).json(data);
+  if (!ok) {
+    req.log.warn({ status }, "Pexels upstream error");
+    res.status(status).json(data);
     return;
   }
 
@@ -186,11 +186,51 @@ router.get("/proxy/pixabay", async (req, res): Promise<void> => {
 
   req.log.info({ type, q }, "Proxying Pixabay request");
 
-  const { ok, status, data } = await fetchPixabay(upstream);
+  const { ok, status, data } = await safeFetch(upstream, {
+    headers: {
+      Referer: "https://pixabay.com/",
+      "User-Agent": "Mozilla/5.0 (compatible; MediaFinderProxy/1.0)",
+    },
+  });
 
   if (!ok || data?.error) {
     req.log.warn({ status, error: data?.error }, "Pixabay upstream error");
     res.status(ok ? 200 : status).json({ error: data?.error || "Pixabay request failed", hits: [] });
+    return;
+  }
+
+  res.json(data);
+});
+
+// ── GET /proxy/google-images ───────────────────────────────────────────────
+router.get("/proxy/google-images", async (req, res): Promise<void> => {
+  const store = loadKeys();
+
+  if (!store.googleApiKey || !store.googleCx) {
+    res.status(400).json({ error: "Google API key and Search Engine ID not configured. Add them in Settings." });
+    return;
+  }
+
+  const { q = "", count = "10" } = req.query as Record<string, string>;
+
+  const params = new URLSearchParams({
+    key: store.googleApiKey,
+    cx: store.googleCx,
+    searchType: "image",
+    q,
+    num: String(Math.min(10, Math.max(1, parseInt(count) || 10))),
+  });
+
+  req.log.info({ q, count }, "Proxying Google Images request");
+
+  const { ok, status, data } = await safeFetch(
+    `https://www.googleapis.com/customsearch/v1?${params}`
+  );
+
+  if (!ok || data?.error) {
+    const msg = data?.error?.message || data?.error || "Google request failed";
+    req.log.warn({ status, error: msg }, "Google upstream error");
+    res.status(ok ? 200 : status).json({ error: msg, items: [] });
     return;
   }
 
@@ -227,22 +267,63 @@ router.get("/proxy/pixabay/test", async (req, res): Promise<void> => {
 
   req.log.info("Testing Pixabay key");
 
-  const { ok, status, data } = await fetchPixabay(
-    `https://pixabay.com/api/?key=${encodeURIComponent(apiKey)}&q=car&per_page=3`
+  const { ok, status, data } = await safeFetch(
+    `https://pixabay.com/api/?key=${encodeURIComponent(apiKey)}&q=car&per_page=3`,
+    {
+      headers: {
+        Referer: "https://pixabay.com/",
+        "User-Agent": "Mozilla/5.0 (compatible; MediaFinderProxy/1.0)",
+      },
+    }
   );
 
   req.log.info({ ok, status, hasHits: Array.isArray(data?.hits), error: data?.error }, "Pixabay test result");
 
   if (!ok || data?.error) {
-    res.json({
-      valid: false,
-      status,
-      reason: data?.error || `HTTP ${status}`,
-    });
+    res.json({ valid: false, status, reason: data?.error || `HTTP ${status}` });
     return;
   }
 
   res.json({ valid: true, status, hits: data?.totalHits });
+});
+
+// ── GET /proxy/google-images/test ─────────────────────────────────────────
+router.get("/proxy/google-images/test", async (req, res): Promise<void> => {
+  const store = loadKeys();
+
+  if (!store.googleApiKey || !store.googleCx) {
+    res.json({ valid: false, reason: "Google API key or Search Engine ID not configured" });
+    return;
+  }
+
+  req.log.info("Testing Google Custom Search key");
+
+  const params = new URLSearchParams({
+    key: store.googleApiKey,
+    cx: store.googleCx,
+    searchType: "image",
+    q: "car",
+    num: "1",
+  });
+
+  const { ok, status, data } = await safeFetch(
+    `https://www.googleapis.com/customsearch/v1?${params}`
+  );
+
+  req.log.info({ ok, status, error: data?.error }, "Google test result");
+
+  if (!ok || data?.error) {
+    const msg = data?.error?.message || data?.error || `HTTP ${status}`;
+    res.json({ valid: false, status, reason: msg });
+    return;
+  }
+
+  res.json({
+    valid: true,
+    status,
+    totalResults: data?.searchInformation?.totalResults,
+    items: data?.items?.length ?? 0,
+  });
 });
 
 export default router;

@@ -15,18 +15,25 @@ import {
 } from "lucide-react";
 
 export default function SettingsPage() {
-  const { settings, updateSettings, refreshKeyStatus } = useSettings();
+  const { settings, updateSettings } = useSettings();
   const { toast } = useToast();
 
   const [pexelsInput, setPexelsInput] = useState("");
   const [pixabayInput, setPixabayInput] = useState("");
+  const [googleApiKeyInput, setGoogleApiKeyInput] = useState("");
+  const [googleCxInput, setGoogleCxInput] = useState("");
+
   const [showPexels, setShowPexels] = useState(false);
   const [showPixabay, setShowPixabay] = useState(false);
+  const [showGoogleApiKey, setShowGoogleApiKey] = useState(false);
 
   const [savingPexels, setSavingPexels] = useState(false);
   const [savingPixabay, setSavingPixabay] = useState(false);
+  const [savingGoogle, setSavingGoogle] = useState(false);
+
   const [testingPexels, setTestingPexels] = useState(false);
   const [testingPixabay, setTestingPixabay] = useState(false);
+  const [testingGoogle, setTestingGoogle] = useState(false);
 
   const savePexels = async () => {
     if (!pexelsInput.trim()) return;
@@ -76,14 +83,50 @@ export default function SettingsPage() {
     }
   };
 
-  const clearKey = async (which: "pexels" | "pixabay") => {
+  const saveGoogle = async () => {
+    if (!googleApiKeyInput.trim() || !googleCxInput.trim()) {
+      toast({
+        title: "Both fields required",
+        description: "Please enter both the API Key and Search Engine ID.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setSavingGoogle(true);
+    try {
+      const r = await fetch("/api/keys", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          googleApiKey: googleApiKeyInput.trim(),
+          googleCx: googleCxInput.trim(),
+        }),
+      });
+      const data = await r.json();
+      if (r.ok) {
+        updateSettings({ googleKeySet: data.googleSet });
+        setGoogleApiKeyInput("");
+        setGoogleCxInput("");
+        toast({ title: "Google keys saved", description: "Server-side keys updated." });
+      } else {
+        toast({ title: "Failed to save Google keys", variant: "destructive" });
+      }
+    } catch {
+      toast({ title: "Server unreachable", variant: "destructive" });
+    } finally {
+      setSavingGoogle(false);
+    }
+  };
+
+  const clearKey = async (which: "pexels" | "pixabay" | "google") => {
     try {
       const r = await fetch(`/api/keys?which=${which}`, { method: "DELETE" });
       if (r.ok) {
-        updateSettings(
-          which === "pexels" ? { pexelsKeySet: false } : { pixabayKeySet: false }
-        );
-        toast({ title: `${which === "pexels" ? "Pexels" : "Pixabay"} key cleared` });
+        if (which === "pexels") updateSettings({ pexelsKeySet: false });
+        else if (which === "pixabay") updateSettings({ pixabayKeySet: false });
+        else updateSettings({ googleKeySet: false });
+        const labels: Record<string, string> = { pexels: "Pexels", pixabay: "Pixabay", google: "Google" };
+        toast({ title: `${labels[which]} key cleared` });
       }
     } catch {
       toast({ title: "Server unreachable", variant: "destructive" });
@@ -98,11 +141,7 @@ export default function SettingsPage() {
       if (data.valid) {
         toast({ title: "✅ Pexels key valid", description: "API call succeeded." });
       } else {
-        toast({
-          title: "❌ Pexels key invalid",
-          description: data.reason || `Status ${data.status}`,
-          variant: "destructive",
-        });
+        toast({ title: "❌ Pexels key invalid", description: data.reason || `Status ${data.status}`, variant: "destructive" });
       }
     } catch {
       toast({ title: "❌ Test failed — server unreachable", variant: "destructive" });
@@ -119,8 +158,28 @@ export default function SettingsPage() {
       if (data.valid) {
         toast({ title: "✅ Pixabay key valid", description: "API call succeeded." });
       } else {
+        toast({ title: "❌ Pixabay key invalid", description: data.reason || `Status ${data.status}`, variant: "destructive" });
+      }
+    } catch {
+      toast({ title: "❌ Test failed — server unreachable", variant: "destructive" });
+    } finally {
+      setTestingPixabay(false);
+    }
+  };
+
+  const testGoogle = async () => {
+    setTestingGoogle(true);
+    try {
+      const r = await fetch("/api/proxy/google-images/test");
+      const data = await r.json();
+      if (data.valid) {
         toast({
-          title: "❌ Pixabay key invalid",
+          title: "✅ Google key valid",
+          description: `Search Engine returned results. Total: ${data.totalResults ?? "unknown"}`,
+        });
+      } else {
+        toast({
+          title: "❌ Google key invalid",
           description: data.reason || `Status ${data.status}`,
           variant: "destructive",
         });
@@ -128,7 +187,7 @@ export default function SettingsPage() {
     } catch {
       toast({ title: "❌ Test failed — server unreachable", variant: "destructive" });
     } finally {
-      setTestingPixabay(false);
+      setTestingGoogle(false);
     }
   };
 
@@ -167,16 +226,10 @@ export default function SettingsPage() {
                 <label className="font-medium text-sm">Pexels API Key</label>
                 <KeyStatusBadge set={settings.pexelsKeySet} />
               </div>
-              <a
-                href="https://pexels.com/api"
-                target="_blank"
-                rel="noreferrer"
-                className="text-[#e85d04] text-xs hover:underline"
-              >
+              <a href="https://pexels.com/api" target="_blank" rel="noreferrer" className="text-[#e85d04] text-xs hover:underline">
                 Get free key →
               </a>
             </div>
-
             <div className="flex gap-2">
               <div className="relative flex-1">
                 <Input
@@ -188,41 +241,20 @@ export default function SettingsPage() {
                   placeholder={settings.pexelsKeySet ? "Enter new key to replace…" : "Paste your Pexels key here"}
                   className="pr-10 bg-[#1e1e1e] border-[#2a2a2a]"
                 />
-                <button
-                  type="button"
-                  onClick={() => setShowPexels((v) => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                >
+                <button type="button" onClick={() => setShowPexels((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
                   {showPexels ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
-              <Button
-                data-testid="button-save-pexels"
-                onClick={savePexels}
-                disabled={savingPexels || !pexelsInput.trim()}
-                className="bg-[#e85d04] hover:bg-[#c84e03] text-white border-none"
-              >
+              <Button data-testid="button-save-pexels" onClick={savePexels} disabled={savingPexels || !pexelsInput.trim()} className="bg-[#e85d04] hover:bg-[#c84e03] text-white border-none">
                 {savingPexels ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save"}
               </Button>
               {settings.pexelsKeySet && (
-                <Button
-                  data-testid="button-test-pexels"
-                  variant="outline"
-                  onClick={testPexels}
-                  disabled={testingPexels}
-                  className="border-[#2a2a2a]"
-                >
+                <Button data-testid="button-test-pexels" variant="outline" onClick={testPexels} disabled={testingPexels} className="border-[#2a2a2a]">
                   {testingPexels ? <Loader2 className="w-4 h-4 animate-spin" /> : "Test"}
                 </Button>
               )}
               {settings.pexelsKeySet && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => clearKey("pexels")}
-                  className="text-muted-foreground hover:text-red-400"
-                  title="Clear key"
-                >
+                <Button variant="ghost" size="icon" onClick={() => clearKey("pexels")} className="text-muted-foreground hover:text-red-400" title="Clear key">
                   <Trash2 className="w-4 h-4" />
                 </Button>
               )}
@@ -236,16 +268,10 @@ export default function SettingsPage() {
                 <label className="font-medium text-sm">Pixabay API Key</label>
                 <KeyStatusBadge set={settings.pixabayKeySet} />
               </div>
-              <a
-                href="https://pixabay.com/api"
-                target="_blank"
-                rel="noreferrer"
-                className="text-[#e85d04] text-xs hover:underline"
-              >
+              <a href="https://pixabay.com/api/docs/" target="_blank" rel="noreferrer" className="text-[#e85d04] text-xs hover:underline">
                 Get free key →
               </a>
             </div>
-
             <div className="flex gap-2">
               <div className="relative flex-1">
                 <Input
@@ -257,41 +283,101 @@ export default function SettingsPage() {
                   placeholder={settings.pixabayKeySet ? "Enter new key to replace…" : "Paste your Pixabay key here"}
                   className="pr-10 bg-[#1e1e1e] border-[#2a2a2a]"
                 />
-                <button
-                  type="button"
-                  onClick={() => setShowPixabay((v) => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                >
+                <button type="button" onClick={() => setShowPixabay((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
                   {showPixabay ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
-              <Button
-                data-testid="button-save-pixabay"
-                onClick={savePixabay}
-                disabled={savingPixabay || !pixabayInput.trim()}
-                className="bg-[#e85d04] hover:bg-[#c84e03] text-white border-none"
-              >
+              <Button data-testid="button-save-pixabay" onClick={savePixabay} disabled={savingPixabay || !pixabayInput.trim()} className="bg-[#e85d04] hover:bg-[#c84e03] text-white border-none">
                 {savingPixabay ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save"}
               </Button>
               {settings.pixabayKeySet && (
-                <Button
-                  data-testid="button-test-pixabay"
-                  variant="outline"
-                  onClick={testPixabay}
-                  disabled={testingPixabay}
-                  className="border-[#2a2a2a]"
-                >
+                <Button data-testid="button-test-pixabay" variant="outline" onClick={testPixabay} disabled={testingPixabay} className="border-[#2a2a2a]">
                   {testingPixabay ? <Loader2 className="w-4 h-4 animate-spin" /> : "Test"}
                 </Button>
               )}
               {settings.pixabayKeySet && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => clearKey("pixabay")}
-                  className="text-muted-foreground hover:text-red-400"
-                  title="Clear key"
-                >
+                <Button variant="ghost" size="icon" onClick={() => clearKey("pixabay")} className="text-muted-foreground hover:text-red-400" title="Clear key">
+                  <Trash2 className="w-4 h-4" />
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {/* Google Custom Search */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <label className="font-medium text-sm">Google Custom Search</label>
+                <KeyStatusBadge set={settings.googleKeySet} />
+              </div>
+            </div>
+
+            {/* Hint */}
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              Requires two values:{" "}
+              <a
+                href="https://console.cloud.google.com/apis/library/customsearch.googleapis.com"
+                target="_blank"
+                rel="noreferrer"
+                className="text-[#e85d04] hover:underline"
+              >
+                API Key (Google Cloud Console → Custom Search API)
+              </a>{" "}
+              and{" "}
+              <a
+                href="https://cse.google.com/cse/all"
+                target="_blank"
+                rel="noreferrer"
+                className="text-[#e85d04] hover:underline"
+              >
+                Search Engine ID (cse.google.com — enable "Search the entire web")
+              </a>
+              . Free quota: 100 queries/day.
+            </p>
+
+            <div className="space-y-2">
+              {/* API Key field */}
+              <div className="relative">
+                <Input
+                  data-testid="input-google-api-key"
+                  type={showGoogleApiKey ? "text" : "password"}
+                  value={googleApiKeyInput}
+                  onChange={(e) => setGoogleApiKeyInput(e.target.value)}
+                  placeholder={settings.googleKeySet ? "Enter new API Key to replace…" : "Google API Key (AIza...)"}
+                  className="pr-10 bg-[#1e1e1e] border-[#2a2a2a]"
+                />
+                <button type="button" onClick={() => setShowGoogleApiKey((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+                  {showGoogleApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+
+              {/* CX / Search Engine ID field */}
+              <Input
+                data-testid="input-google-cx"
+                type="text"
+                value={googleCxInput}
+                onChange={(e) => setGoogleCxInput(e.target.value)}
+                placeholder={settings.googleKeySet ? "Enter new Search Engine ID to replace…" : "Search Engine ID (cx, e.g. 123456789:abcdefg)"}
+                className="bg-[#1e1e1e] border-[#2a2a2a]"
+              />
+            </div>
+
+            <div className="flex gap-2">
+              <Button
+                data-testid="button-save-google"
+                onClick={saveGoogle}
+                disabled={savingGoogle || !googleApiKeyInput.trim() || !googleCxInput.trim()}
+                className="bg-[#e85d04] hover:bg-[#c84e03] text-white border-none"
+              >
+                {savingGoogle ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save"}
+              </Button>
+              {settings.googleKeySet && (
+                <Button data-testid="button-test-google" variant="outline" onClick={testGoogle} disabled={testingGoogle} className="border-[#2a2a2a]">
+                  {testingGoogle ? <Loader2 className="w-4 h-4 animate-spin" /> : "Test"}
+                </Button>
+              )}
+              {settings.googleKeySet && (
+                <Button variant="ghost" size="icon" onClick={() => clearKey("google")} className="text-muted-foreground hover:text-red-400" title="Clear keys">
                   <Trash2 className="w-4 h-4" />
                 </Button>
               )}

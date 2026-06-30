@@ -1,6 +1,6 @@
 export type SearchResult = {
   id: string;
-  source: "Archive.org" | "Pexels" | "Pixabay" | "Wikimedia";
+  source: "Archive.org" | "Pexels" | "Pixabay" | "Wikimedia" | "Google";
   type: "video" | "photo";
   title: string;
   thumbnailUrl: string;
@@ -16,6 +16,7 @@ export type SearchResult = {
     author?: string;
     license?: string;
     largeFile?: boolean;
+    displayUrl?: string;
   };
 };
 
@@ -169,7 +170,6 @@ export async function searchPexels(
   const results: SearchResult[] = [];
 
   if (type === "all" || type === "video") {
-    // Try with min_width filter first, fallback without
     const urlWith = `/api/proxy/pexels?q=${encodeURIComponent(cleaned)}&type=videos&per_page=15&min_width=1920&min_height=1080`;
     const urlWithout = `/api/proxy/pexels?q=${encodeURIComponent(cleaned)}&type=videos&per_page=15`;
     console.log("[Pexels Video] Requesting:", urlWith);
@@ -452,4 +452,64 @@ export async function searchWikimedia(query: string, limit: number = 3): Promise
     console.error("[Wikimedia] Search failed:", err);
     return [];
   }
+}
+
+// ─── Google Custom Search (via server proxy) ────────────────────────────────
+
+export async function searchGoogleImages(
+  query: string,
+  limit: number = 10
+): Promise<SearchResult[]> {
+  const count = Math.min(10, Math.max(1, limit));
+  const url = `/api/proxy/google-images?q=${encodeURIComponent(query)}&count=${count}`;
+  console.log("[Google] Requesting:", url);
+
+  const res = await fetch(url);
+  console.log("[Google] Status:", res.status);
+
+  if (res.status === 400) {
+    const err = await res.json();
+    console.warn("[Google] Key error:", err);
+    throw new Error(err.error || "Google keys not configured");
+  }
+
+  const data = await res.json();
+  console.log("[Google] Response items:", data?.items?.length ?? 0);
+
+  if (data?.error) {
+    throw new Error(data.error);
+  }
+
+  if (!data?.items?.length) return [];
+
+  const results: SearchResult[] = [];
+
+  for (const item of data.items) {
+    const imageData = item.image || {};
+    const width: number = imageData.width || 0;
+    const height: number = imageData.height || 0;
+
+    // Use the best available thumbnail — pagemap cse_thumbnail or Google's own
+    const thumb =
+      item.pagemap?.cse_thumbnail?.[0]?.src ||
+      item.pagemap?.cse_image?.[0]?.src ||
+      item.link;
+
+    results.push({
+      id: `goog_${encodeURIComponent(item.link).slice(0, 40)}_${results.length}`,
+      source: "Google",
+      type: "photo",
+      title: item.title || "Google Image",
+      thumbnailUrl: thumb,
+      url: item.image?.contextLink || item.link,
+      downloadUrl: item.link,
+      qualityBadge: width && height ? `${width}×${height}` : "Web",
+      metadata: {
+        displayUrl: item.displayLink,
+        author: item.displayLink,
+      },
+    });
+  }
+
+  return results;
 }

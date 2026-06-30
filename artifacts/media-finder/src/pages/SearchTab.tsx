@@ -10,6 +10,7 @@ import {
   searchPexels,
   searchPixabay,
   searchWikimedia,
+  searchGoogleImages,
   SearchResult,
 } from "@/lib/search";
 import { downloadFile, cleanFilename } from "@/lib/download";
@@ -24,7 +25,6 @@ import {
   CheckCircle2,
   XCircle,
   Loader2,
-  Settings,
 } from "lucide-react";
 
 type SourceStatus = "idle" | "loading" | "done" | "error";
@@ -35,7 +35,7 @@ type SourceState = {
   error?: string;
 };
 
-const SOURCES = ["Archive.org", "Pexels", "Pixabay", "Wikimedia"] as const;
+const SOURCES = ["Archive.org", "Pexels", "Pixabay", "Wikimedia", "Google"] as const;
 type SourceName = (typeof SOURCES)[number];
 
 const SOURCE_LABELS: Record<SourceName, string> = {
@@ -43,6 +43,7 @@ const SOURCE_LABELS: Record<SourceName, string> = {
   Pexels: "🎬 PEXELS — Stock Footage & Photos",
   Pixabay: "🖼 PIXABAY — Stock Footage & Photos",
   Wikimedia: "📷 WIKIMEDIA — Press Photos & Documentation",
+  Google: "🔍 GOOGLE — Web Images",
 };
 
 const SOURCE_BADGE_CLASS: Record<SourceName, string> = {
@@ -50,6 +51,7 @@ const SOURCE_BADGE_CLASS: Record<SourceName, string> = {
   Pexels: "bg-green-700 text-white",
   Pixabay: "bg-blue-700 text-white",
   Wikimedia: "bg-slate-600 text-white",
+  Google: "bg-red-700 text-white",
 };
 
 const SOURCE_DOT: Record<SourceName, string> = {
@@ -57,6 +59,7 @@ const SOURCE_DOT: Record<SourceName, string> = {
   Pexels: "bg-green-500",
   Pixabay: "bg-blue-500",
   Wikimedia: "bg-slate-400",
+  Google: "bg-red-500",
 };
 
 function emptySourceState(): SourceState {
@@ -87,6 +90,7 @@ export default function SearchTab() {
     Pexels: emptySourceState(),
     Pixabay: emptySourceState(),
     Wikimedia: emptySourceState(),
+    Google: emptySourceState(),
   });
 
   const [hasSearched, setHasSearched] = useState(false);
@@ -168,6 +172,24 @@ export default function SearchTab() {
     [settings.resultsPerSource, setSourceState]
   );
 
+  const runGoogle = useCallback(
+    async (q: string) => {
+      if (!settings.googleKeySet) {
+        setSourceState("Google", { status: "done", results: [], error: undefined });
+        return;
+      }
+      setSourceState("Google", { status: "loading", results: [], error: undefined });
+      try {
+        const results = await searchGoogleImages(q, settings.resultsPerSource);
+        setSourceState("Google", { status: "done", results });
+      } catch (err: any) {
+        console.error("[SearchTab] Google error:", err);
+        setSourceState("Google", { status: "error", results: [], error: err?.message || "Request failed" });
+      }
+    },
+    [settings.googleKeySet, settings.resultsPerSource, setSourceState]
+  );
+
   const performSearch = useCallback(
     async (overrideQuery?: string) => {
       const q = (overrideQuery ?? query).trim();
@@ -191,13 +213,15 @@ export default function SearchTab() {
 
       if (typeFilter !== "video") {
         promises.push(runWikimedia(q));
+        promises.push(runGoogle(q));
       } else {
         setSourceState("Wikimedia", { status: "done", results: [] });
+        setSourceState("Google", { status: "done", results: [] });
       }
 
       await Promise.allSettled(promises);
     },
-    [query, getTypeFilter, runArchive, runPexels, runPixabay, runWikimedia, setSourceState]
+    [query, getTypeFilter, runArchive, runPexels, runPixabay, runWikimedia, runGoogle, setSourceState]
   );
 
   const retrySource = (name: SourceName) => {
@@ -207,6 +231,7 @@ export default function SearchTab() {
     else if (name === "Pexels") runPexels(q, typeFilter);
     else if (name === "Pixabay") runPixabay(q, typeFilter);
     else if (name === "Wikimedia") runWikimedia(q);
+    else if (name === "Google") runGoogle(q);
   };
 
   const isAnyLoading = SOURCES.some((s) => sources[s].status === "loading");
@@ -214,8 +239,9 @@ export default function SearchTab() {
   const totalResults = SOURCES.reduce((acc, s) => acc + sources[s].results.length, 0);
   const activeSourceCount = SOURCES.filter((s) => sources[s].results.length > 0).length;
 
-  const missingPexels = !settings.pexelsKey;
-  const missingPixabay = !settings.pixabayKey;
+  const missingPexels = !settings.pexelsKeySet;
+  const missingPixabay = !settings.pixabayKeySet;
+  const missingGoogle = !settings.googleKeySet;
 
   const renderStatusIcon = (status: SourceStatus, count: number) => {
     if (status === "loading")
@@ -316,7 +342,11 @@ export default function SearchTab() {
             )}
 
             <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-1.5 text-xs text-muted-foreground">
-              {r.metadata?.author && <span className="truncate">by {r.metadata.author}</span>}
+              {r.metadata?.displayUrl ? (
+                <span className="truncate">{r.metadata.displayUrl}</span>
+              ) : r.metadata?.author ? (
+                <span className="truncate">by {r.metadata.author}</span>
+              ) : null}
               {sizeMB && (
                 <span className={isLarge ? "text-yellow-400 font-medium" : ""}>{sizeMB}</span>
               )}
@@ -364,7 +394,11 @@ export default function SearchTab() {
                 }}
               >
                 <Download className="w-3 h-3 mr-1.5" />
-                {isArchive ? "Download" : r.type === "video" ? "Download 1080p" : "Download Full Size"}
+                {isArchive
+                  ? "Download"
+                  : r.type === "video"
+                  ? "Download 1080p"
+                  : "Download Full Size"}
               </Button>
             )}
 
@@ -390,7 +424,7 @@ export default function SearchTab() {
     <div className="space-y-4 animate-in fade-in duration-300">
 
       {/* Missing API key banners */}
-      {(missingPexels || missingPixabay) && (
+      {(missingPexels || missingPixabay || missingGoogle) && (
         <div className="space-y-2">
           {missingPexels && (
             <div className="flex items-center gap-2 bg-yellow-950/40 border border-yellow-700/40 rounded-lg px-4 py-2.5 text-sm text-yellow-300">
@@ -399,10 +433,7 @@ export default function SearchTab() {
                 Pexels key missing — add in{" "}
                 <button
                   className="underline font-medium hover:text-yellow-100"
-                  onClick={() => {
-                    const event = new CustomEvent("navigate-to-settings");
-                    window.dispatchEvent(event);
-                  }}
+                  onClick={() => window.dispatchEvent(new CustomEvent("navigate-to-settings"))}
                 >
                   Settings
                 </button>{" "}
@@ -417,14 +448,26 @@ export default function SearchTab() {
                 Pixabay key missing — add in{" "}
                 <button
                   className="underline font-medium hover:text-yellow-100"
-                  onClick={() => {
-                    const event = new CustomEvent("navigate-to-settings");
-                    window.dispatchEvent(event);
-                  }}
+                  onClick={() => window.dispatchEvent(new CustomEvent("navigate-to-settings"))}
                 >
                   Settings
                 </button>{" "}
                 for more results.
+              </span>
+            </div>
+          )}
+          {missingGoogle && (
+            <div className="flex items-center gap-2 bg-yellow-950/40 border border-yellow-700/40 rounded-lg px-4 py-2.5 text-sm text-yellow-300">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>
+                Google Custom Search not configured — add API key + Search Engine ID in{" "}
+                <button
+                  className="underline font-medium hover:text-yellow-100"
+                  onClick={() => window.dispatchEvent(new CustomEvent("navigate-to-settings"))}
+                >
+                  Settings
+                </button>
+                .
               </span>
             </div>
           )}
@@ -482,9 +525,9 @@ export default function SearchTab() {
         </div>
       </div>
 
-      {/* Per-source status bar (visible while searching or after search) */}
+      {/* Per-source status bar */}
       {hasSearched && (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 py-2">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-2 py-2">
           {SOURCES.map((name) => {
             const s = sources[name];
             return (
@@ -524,8 +567,12 @@ export default function SearchTab() {
         {SOURCES.map((name) => {
           const s = sources[name];
 
-          // Don't render section if never searched
           if (!hasSearched) return null;
+
+          const missingKey =
+            (name === "Pexels" && missingPexels) ||
+            (name === "Pixabay" && missingPixabay) ||
+            (name === "Google" && missingGoogle);
 
           return (
             <div
@@ -571,12 +618,10 @@ export default function SearchTab() {
               {/* No results */}
               {s.status === "done" && s.results.length === 0 && (
                 <div className="text-sm text-muted-foreground bg-[#141414] border border-[#2a2a2a] rounded-lg px-4 py-3">
-                  {name === "Archive.org"
+                  {missingKey
+                    ? `${name} key not set — add it in Settings`
+                    : name === "Archive.org"
                     ? 'No Archive.org results. Try shorter keywords — e.g. "Toyota Camry commercial" instead of "Toyota Camry 2005 TV commercial USA video"'
-                    : name === "Pexels" && missingPexels
-                    ? "Pexels key not set — add it in Settings"
-                    : name === "Pixabay" && missingPixabay
-                    ? "Pixabay key not set — add it in Settings"
                     : "No results — try simpler keywords"}
                 </div>
               )}
@@ -598,7 +643,7 @@ export default function SearchTab() {
           <SearchIcon className="w-16 h-16 opacity-20" />
           <p className="text-lg font-medium">Search for car commercials, reviews, and press photos</p>
           <p className="text-sm max-w-sm">
-            Searches Archive.org, Pexels, Pixabay, and Wikimedia simultaneously.
+            Searches Archive.org, Pexels, Pixabay, Wikimedia, and Google simultaneously.
             Add API keys in{" "}
             <button
               className="text-[#e85d04] underline hover:text-[#e85d04]/80"
